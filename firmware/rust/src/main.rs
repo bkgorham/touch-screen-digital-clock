@@ -312,7 +312,7 @@ fn main() -> Result<()> {
     let mut transfer_buffer = [0; 1024];
     let interface = SpiInterface::new(lcd_spi, dc, &mut transfer_buffer);
     let mut display = Builder::new(ILI9341Rgb565, interface)
-        .orientation(Orientation::new().rotate(Rotation::Deg90).flip_vertical())
+        .orientation(Orientation::new().rotate(Rotation::Deg90))
         .color_order(ColorOrder::Bgr)
         .init(&mut Delay::new_default())
         .map_err(|error| anyhow!("initialize LCD: {error:?}"))?;
