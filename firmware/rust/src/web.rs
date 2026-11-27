@@ -15,8 +15,11 @@ use esp_idf_svc::http::{
 use esp_idf_svc::io::Write;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::SharedPassword;
+
 #[derive(Default, Serialize)]
 pub(crate) struct Status {
+    pub hostname: String,
     pub brightness: u32,
     pub auto_light: bool,
     pub light_raw: Option<u16>,
@@ -38,6 +41,12 @@ pub(crate) struct Status {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Command {
+    ChangePassword {
+        password: String,
+    },
+    Hostname {
+        hostname: String,
+    },
     Display {
         brightness: u32,
         twelve_hour: bool,
@@ -75,7 +84,7 @@ pub(crate) type Request = (Command, SyncSender<Result<(), &'static str>>);
 pub(crate) type SharedStatus = Arc<Mutex<Status>>;
 
 pub(crate) fn start(
-    code: &str,
+    password: SharedPassword,
     status: SharedStatus,
     commands: SyncSender<Request>,
     reboot: Arc<AtomicBool>,
@@ -105,12 +114,12 @@ pub(crate) fn start(
         response.write_all(after.as_bytes())?;
         Ok(())
     })?;
-    let read_code = code.to_owned();
+    let read_password = password.clone();
     server.fn_handler("/api/status", Method::Get, move |request| -> Result<()> {
-        if !authorized(request.header("X-Clock-Code"), &read_code) {
+        if !authorized(request.header("X-Clock-Code"), &read_password) {
             request
                 .into_response(401, None, &[])?
-                .write_all(b"Check the code on the clock.")?;
+                .write_all(b"Incorrect web password.")?;
             return Ok(());
         }
         let body = serde_json::to_vec(&*status.lock().unwrap())?;
@@ -126,15 +135,15 @@ pub(crate) fn start(
             .write_all(&body)?;
         Ok(())
     })?;
-    let write_code = code.to_owned();
+    let write_password = password.clone();
     server.fn_handler(
         "/api/control",
         Method::Post,
         move |mut request| -> Result<()> {
-            if !authorized(request.header("X-Clock-Code"), &write_code) {
+            if !authorized(request.header("X-Clock-Code"), &write_password) {
                 request
                     .into_response(401, None, &[])?
-                    .write_all(b"Check the code on the clock.")?;
+                    .write_all(b"Incorrect web password.")?;
                 return Ok(());
             }
             let size = request
@@ -184,13 +193,14 @@ pub(crate) fn start(
             Ok(())
         },
     )?;
-    let update_code = code.to_owned();
+    let update_password = password;
     server.fn_handler(
         "/api/firmware",
         Method::Post,
         move |mut request| -> Result<()> {
-            let (status, message) = if !authorized(request.header("X-Clock-Code"), &update_code) {
-                (401, "Check the code on the clock.".to_owned())
+            let (status, message) = if !authorized(request.header("X-Clock-Code"), &update_password)
+            {
+                (401, "Incorrect web password.".to_owned())
             } else if reboot.load(Ordering::Acquire) {
                 (
                     409,
@@ -235,20 +245,12 @@ pub(crate) fn start(
     Ok(server)
 }
 
-fn authorized(received: Option<&str>, code: &str) -> bool {
-    received.is_some_and(|received| {
-        received.len() == code.len()
-            && received
-                .bytes()
-                .zip(code.bytes())
-                .fold(0, |difference, (a, b)| difference | (a ^ b))
-                == 0
+fn authorized(received: Option<&str>, password: &SharedPassword) -> bool {
+    received.is_some_and(|candidate| {
+        password
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|stored| stored.verifies(candidate))
     })
-}
-
-pub(crate) fn new_code() -> String {
-    let mut random = [0_u8; 8];
-    // Called after Wi-Fi is up, when the ESP32 hardware RNG has an entropy source.
-    unsafe { esp_idf_svc::sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
-    random.iter().map(|byte| format!("{byte:02X}")).collect()
 }

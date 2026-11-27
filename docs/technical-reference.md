@@ -49,7 +49,9 @@ The clock starts SNTP after the network interface comes up. Time is formatted us
 
 The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
 
-The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
+The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the device hostname and IP address. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address.
+
+On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the network connection uses local HTTP. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
 With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
 
@@ -116,10 +118,11 @@ From `firmware/rust`, set a build output path without spaces **before** running 
 
 ```sh
 export CARGO_TARGET_DIR=/tmp/touch-clock-ota-build
+export ESP_IDF_TOOLS_INSTALL_DIR=custom:/tmp/.embuild/espressif
 cargo build --release --locked
 ```
 
-The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
+The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
 
 ### 4. Install the OTA layout over USB and verify boot
 
@@ -152,7 +155,7 @@ espflash save-image --chip esp32 --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-ota.bin
 ```
 
-The settings site authenticates the upload with the clock's web access code. It streams the image to the inactive OTA slot, verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted.
+The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot, verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted.
 
 The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. An OTA boot is confirmed after initial hardware setup and at least three successful LCD refreshes over at least three seconds. A reset before confirmation allows the rollback-enabled bootloader to select the previous valid application. Internet access is unnecessary for the startup check. USB remains available for recovery. [ESP-IDF OTA and rollback](https://docs.espressif.com/projects/esp-idf/en/v5.4/esp32/api-reference/system/ota.html)
 
@@ -165,7 +168,7 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
 6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
 
-7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
+7. Open **Web**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
 8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
 
@@ -175,5 +178,8 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 
 12. Upgrade a single-slot Rust build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
 13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
+
+14. Confirm that a new installation shows an eight-character setup password. Change it in the website, verify that the old password is rejected and the display no longer shows it, then reboot and verify the new password still works.
+15. Put two clocks on the same network and confirm that their default hostnames differ. Rename one clock and verify the new DHCP and mDNS hostname after restart. Use the displayed IP address to verify access from a client without mDNS.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

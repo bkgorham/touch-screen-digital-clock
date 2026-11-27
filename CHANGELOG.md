@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a persistent eight-character setup password, a changeable web password, unique configurable hostnames, and grouped settings in `0.2.0-alpha.11`.
 - Added authenticated Wi-Fi firmware uploads, a two-slot USB migration that preserves NVS, and bootloader rollback in `0.2.0-alpha.10`.
 - Added a dedicated all-digits color picker, displayed the firmware version on the Web screen and settings page, and clarified the CN1 connector in `0.2.0-alpha.9`.
 - Added optional automatic dimming with saved dark and bright reference readings, and archived the DHT11 and DHT22 datasheets in `0.2.0-alpha.8`.

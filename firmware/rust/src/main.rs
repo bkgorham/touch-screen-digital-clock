@@ -1,6 +1,7 @@
 mod alarm;
 mod ambient;
 mod calibration;
+mod identity;
 mod indoor;
 mod setup;
 mod timer;
@@ -44,6 +45,7 @@ use esp_idf_svc::{
         prelude::*,
         spi::{config, Dma, SpiDeviceDriver},
     },
+    mdns::EspMdns,
     nvs::{EspDefaultNvs, EspDefaultNvsPartition},
     sntp::EspSntp,
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
@@ -486,28 +488,36 @@ fn draw_clock(
     }
 }
 
-fn draw_web(canvas: &mut Canvas, address: Option<&str>, code: Option<&str>) {
+fn draw_web(
+    canvas: &mut Canvas,
+    hostname: &str,
+    address: Option<&str>,
+    setup_password: Option<&str>,
+    mdns: bool,
+) {
     canvas.reset(BACKGROUND);
-    label(canvas, 160, 35, "Web settings", ACCENT, true);
-    if let Some((address, code)) = address.zip(code) {
+    label(canvas, 160, 30, "Web settings", ACCENT, true);
+    let name = if mdns {
+        format!("{hostname}.local")
+    } else {
+        hostname.to_owned()
+    };
+    label(canvas, 160, 65, &name, FOREGROUND, true);
+    if let Some(address) = address {
         label(
             canvas,
             160,
-            75,
-            "Open this address on the same Wi-Fi",
-            FOREGROUND,
-            false,
-        );
-        label(
-            canvas,
-            160,
-            101,
+            94,
             &format!("http://{address}/"),
             FOREGROUND,
             true,
         );
-        label(canvas, 160, 133, "Access code", FOREGROUND, false);
-        label(canvas, 160, 155, code, ACCENT, true);
+        if let Some(password) = setup_password {
+            label(canvas, 160, 123, "Setup password", FOREGROUND, false);
+            label(canvas, 160, 147, password, ACCENT, true);
+        } else {
+            label(canvas, 160, 136, "Use your web password", FOREGROUND, false);
+        }
     } else {
         label(
             canvas,
@@ -543,6 +553,10 @@ fn main() -> Result<()> {
         EspWifi::new(peripherals.modem, event_loop.clone(), None)?,
         event_loop,
     )?;
+    let hostname = identity::hostname(&nvs)?;
+    identity::apply_hostname(wifi.wifi().sta_netif(), &hostname)?;
+    let web_password = Arc::new(Mutex::new(identity::Password::load(&nvs)?));
+    let mut mdns = None;
     let mut sntp = None;
 
     let pins = peripherals.pins;
@@ -623,9 +637,8 @@ fn main() -> Result<()> {
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status::default()));
     let mut web_server = None;
-    let reboot_for_update = Arc::new(AtomicBool::new(false));
+    let reboot_requested = Arc::new(AtomicBool::new(false));
     let mut reboot_started = None;
-    let mut web_code = None;
     let mut web_retry = None;
     let mut brightness = nvs
         .get_u8("brightness")?
@@ -692,7 +705,7 @@ fn main() -> Result<()> {
     let mut last_frame = Instant::now();
     let mut last_reconnect = Instant::now();
     loop {
-        if reboot_for_update.load(Ordering::Acquire)
+        if reboot_requested.load(Ordering::Acquire)
             && reboot_started.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1)
         {
             esp_idf_svc::hal::reset::restart();
@@ -844,12 +857,26 @@ fn main() -> Result<()> {
                 && web_retry.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(10))
             {
                 web_retry = Some(Instant::now());
-                let code = web_code.get_or_insert_with(web::new_code);
+                {
+                    let mut password = web_password.lock().unwrap();
+                    if password.is_none() {
+                        *password = Some(identity::Password::initialize(&mut nvs)?);
+                    }
+                }
+                if mdns.is_none() {
+                    match EspMdns::take().and_then(|mut service| {
+                        service.set_hostname(&hostname)?;
+                        Ok(service)
+                    }) {
+                        Ok(service) => mdns = Some(service),
+                        Err(error) => log::warn!("Local hostname discovery unavailable: {error}"),
+                    }
+                }
                 match web::start(
-                    code,
+                    web_password.clone(),
                     status.clone(),
                     web_requests.clone(),
-                    reboot_for_update.clone(),
+                    reboot_requested.clone(),
                 ) {
                     Ok(server) => web_server = Some(server),
                     Err(error) => log::warn!("Could not start web settings: {error}"),
@@ -861,9 +888,27 @@ fn main() -> Result<()> {
         }
 
         let mut response = None;
+        let mut restart_after_reply = false;
         if let Ok((command, reply)) = requests.try_recv() {
             let update = || -> Result<(), &'static str> {
                 match command {
+                    Command::ChangePassword { password } => {
+                        if !identity::valid_password(&password) {
+                            return Err("Use 8–64 printable ASCII characters without spaces.");
+                        }
+                        let replacement = identity::Password::change(&mut nvs, &password)
+                            .map_err(|_| "Could not save web password.")?;
+                        *web_password.lock().unwrap() = Some(replacement);
+                    }
+                    Command::Hostname {
+                        hostname: requested,
+                    } => {
+                        let name = identity::normalize_hostname(&requested)
+                            .ok_or("Use 1–30 letters, digits or hyphens, with at least one letter and no leading or trailing hyphen.")?;
+                        identity::set_hostname(&mut nvs, &name)
+                            .map_err(|_| "Could not save hostname.")?;
+                        restart_after_reply = true;
+                    }
                     Command::Display {
                         brightness: percent,
                         twelve_hour: format,
@@ -971,6 +1016,7 @@ fn main() -> Result<()> {
         }
         if web_server.is_some() {
             let mut snapshot = status.lock().unwrap();
+            snapshot.hostname.clone_from(&hostname);
             snapshot.brightness = BRIGHTNESS[brightness as usize];
             snapshot.auto_light = light.enabled;
             snapshot.light_raw = light.raw;
@@ -992,6 +1038,9 @@ fn main() -> Result<()> {
         }
         if let Some((reply, outcome)) = response {
             let _ = reply.send(outcome);
+            if restart_after_reply {
+                reboot_requested.store(true, Ordering::Release);
+            }
         }
 
         if redraw
@@ -1026,7 +1075,14 @@ fn main() -> Result<()> {
                 } else {
                     None
                 };
-                draw_web(&mut canvas, address.as_deref(), web_code.as_deref());
+                let password = web_password.lock().unwrap();
+                draw_web(
+                    &mut canvas,
+                    &hostname,
+                    address.as_deref(),
+                    password.as_ref().and_then(identity::Password::setup_value),
+                    mdns.is_some(),
+                );
             } else if let Some(form) = &setup {
                 form.draw(&mut canvas, configured);
             } else {
