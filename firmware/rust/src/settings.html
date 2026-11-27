@@ -77,6 +77,13 @@
 <button type="button" id="pause">Pause</button>
 <button type="button" id="cancel">Cancel</button>
 </form>
+<form id="firmwareUpdate">
+<h2>Firmware update</h2>
+<label>Clock application image <input id="firmwareFile" type="file" accept=".bin,application/octet-stream" required></label>
+<button>Upload and restart</button>
+<p>Use the application .bin from the clock build. Keep the clock powered during the update.</p>
+<output id="firmwareMessage" aria-live="polite"></output>
+</form>
 <button id="lock">Lock settings</button>
 </div>
 </main>
@@ -199,6 +206,31 @@ submit('timer', () => ({action:'timer_start', seconds:+$('minutes').value*60 + +
 for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
   $(id).onclick = () => send({action});
 }
+$('firmwareUpdate').onsubmit = event => {
+  event.preventDefault();
+  const file = $('firmwareFile').files[0];
+  if (!file) return;
+  run(async () => {
+    $('firmwareMessage').textContent = 'Uploading firmware…';
+    try {
+      const response = await fetch('/api/firmware', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {'X-Clock-Code': access, 'Content-Type': 'application/octet-stream'},
+        body: file
+      });
+      const message = await response.text();
+      if (response.status === 401) lock('Check the code on the clock.');
+      if (!response.ok) throw Error(message);
+      $('firmwareMessage').textContent = message;
+      sessionStorage.removeItem('clockCode');
+      access = '';
+      $('firmwareFile').value = '';
+    } catch (error) {
+      $('firmwareMessage').textContent = error.message;
+    }
+  });
+};
 $('lock').onclick = () => lock();
 if (access) run(() => refresh(true));
 setInterval(() => {

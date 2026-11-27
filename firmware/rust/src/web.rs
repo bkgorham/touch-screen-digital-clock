@@ -1,5 +1,6 @@
 use std::{
     sync::{
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, SyncSender},
         Arc, Mutex,
     },
@@ -77,6 +78,7 @@ pub(crate) fn start(
     code: &str,
     status: SharedStatus,
     commands: SyncSender<Request>,
+    reboot: Arc<AtomicBool>,
 ) -> Result<EspHttpServer<'static>> {
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 8192,
@@ -179,6 +181,54 @@ pub(crate) fn start(
             request
                 .into_response(status, None, &[("Cache-Control", "no-store")])?
                 .write_all(text.as_bytes())?;
+            Ok(())
+        },
+    )?;
+    let update_code = code.to_owned();
+    server.fn_handler(
+        "/api/firmware",
+        Method::Post,
+        move |mut request| -> Result<()> {
+            let (status, message) = if !authorized(request.header("X-Clock-Code"), &update_code) {
+                (401, "Check the code on the clock.".to_owned())
+            } else if reboot.load(Ordering::Acquire) {
+                (
+                    409,
+                    "A firmware update is already ready to reboot.".to_owned(),
+                )
+            } else if request.header("Content-Type") != Some("application/octet-stream") {
+                (415, "Select a clock application .bin file.".to_owned())
+            } else if let Some(max_size) = crate::update::slot_size() {
+                let size = request
+                    .header("Content-Length")
+                    .and_then(|value| value.parse::<usize>().ok());
+                match size.filter(|size| (1..=max_size).contains(size)) {
+                    Some(size) => {
+                        match crate::update::receive(size, |buffer| Ok(request.read(buffer)?)) {
+                            Ok(()) => {
+                                reboot.store(true, Ordering::Release);
+                                (200, "Update verified. The clock is restarting.".to_owned())
+                            }
+                            Err(error) => {
+                                log::warn!("Firmware upload failed: {error:#}");
+                                (400, format!("Update rejected: {error}"))
+                            }
+                        }
+                    }
+                    None => (
+                        400,
+                        format!("Firmware must fit in the {max_size}-byte OTA slot."),
+                    ),
+                }
+            } else {
+                (
+                    409,
+                    "Install the two-slot firmware over USB first.".to_owned(),
+                )
+            };
+            request
+                .into_response(status, None, &[("Cache-Control", "no-store")])?
+                .write_all(message.as_bytes())?;
             Ok(())
         },
     )?;

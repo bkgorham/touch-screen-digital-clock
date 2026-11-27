@@ -4,6 +4,7 @@ mod calibration;
 mod indoor;
 mod setup;
 mod timer;
+mod update;
 mod weather;
 mod web;
 
@@ -11,7 +12,10 @@ use std::{
     convert::Infallible,
     ffi::CString,
     mem::MaybeUninit,
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -619,6 +623,8 @@ fn main() -> Result<()> {
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status::default()));
     let mut web_server = None;
+    let reboot_for_update = Arc::new(AtomicBool::new(false));
+    let mut reboot_started = None;
     let mut web_code = None;
     let mut web_retry = None;
     let mut brightness = nvs
@@ -675,11 +681,22 @@ fn main() -> Result<()> {
         }
     }
 
+    let mut verify_boot = update::pending_verification().unwrap_or_else(|error| {
+        log::warn!("Could not check OTA boot state: {error}");
+        false
+    });
+    let health_since = Instant::now();
+    let mut frames = 0;
     let mut was_pressed = false;
     let mut redraw = true;
     let mut last_frame = Instant::now();
     let mut last_reconnect = Instant::now();
     loop {
+        if reboot_for_update.load(Ordering::Acquire)
+            && reboot_started.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1)
+        {
+            esp_idf_svc::hal::reset::restart();
+        }
         let local = local_time();
         if timer.expired() {
             timer_alert = true;
@@ -828,7 +845,12 @@ fn main() -> Result<()> {
             {
                 web_retry = Some(Instant::now());
                 let code = web_code.get_or_insert_with(web::new_code);
-                match web::start(code, status.clone(), web_requests.clone()) {
+                match web::start(
+                    code,
+                    status.clone(),
+                    web_requests.clone(),
+                    reboot_for_update.clone(),
+                ) {
                     Ok(server) => web_server = Some(server),
                     Err(error) => log::warn!("Could not start web settings: {error}"),
                 }
@@ -972,7 +994,9 @@ fn main() -> Result<()> {
             let _ = reply.send(outcome);
         }
 
-        if redraw || (setup.is_none() && last_frame.elapsed() >= Duration::from_secs(1)) {
+        if redraw
+            || ((setup.is_none() || verify_boot) && last_frame.elapsed() >= Duration::from_secs(1))
+        {
             if alarm.ringing() {
                 let text = if timer_alert {
                     "Timer done  |  Tap to stop"
@@ -1018,7 +1042,17 @@ fn main() -> Result<()> {
             }
             present(&canvas)?;
             last_frame = Instant::now();
+            if verify_boot {
+                frames += 1;
+            }
             redraw = false;
+        }
+        if verify_boot && frames >= 3 && health_since.elapsed() >= Duration::from_secs(3) {
+            verify_boot = false;
+            match update::confirm_running() {
+                Ok(()) => log::info!("OTA startup check passed"),
+                Err(error) => log::warn!("Could not confirm OTA firmware: {error}"),
+            }
         }
         thread::sleep(Duration::from_millis(30));
     }

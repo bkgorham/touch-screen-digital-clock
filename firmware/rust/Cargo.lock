@@ -1412,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "touch-screen-digital-clock"
-version = "0.2.0-alpha.9"
+version = "0.2.0-alpha.10"
 dependencies = [
  "anyhow",
  "embedded-graphics",

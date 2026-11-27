@@ -47,7 +47,7 @@ Wi-Fi operates in station mode. The first-boot screen collects the SSID and pass
 
 The clock starts SNTP after the network interface comes up. Time is formatted using ESP-IDF's POSIX timezone rules. The build defaults to US Eastern time with daylight saving. Set the `CLOCK_TZ` environment variable at build time to select another POSIX rule, such as `UTC0`. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. OTA and alternate LCD profiles are pending.
+The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
 
 The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
@@ -115,13 +115,15 @@ cd touch-screen-digital-clock/firmware/rust
 From `firmware/rust`, set a build output path without spaces **before** running Cargo. This also works from a checkout whose name contains spaces, such as `Touch Screen Digital Clock`.
 
 ```sh
-export CARGO_TARGET_DIR=/tmp/touch-clock-build
+export CARGO_TARGET_DIR=/tmp/touch-clock-ota-build
 cargo build --release --locked
 ```
 
 The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
 
-### 4. Flash over USB and verify boot
+### 4. Install the OTA layout over USB and verify boot
+
+Use this USB step for a new board or a one-time upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from a previous Rust build. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
 
 Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
@@ -130,10 +132,29 @@ build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to bui
 espflash flash --monitor --flash-size 4mb \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
+  --erase-parts otadata --target-app-partition ota_0 \
   "$build_dir/touch-screen-digital-clock"
 ```
 
 Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password there and check that the displayed time updates after synchronization. Press **Ctrl+C** to leave the serial monitor.
+
+## Build an OTA update file
+
+After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-ota.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
+
+```sh
+build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
+mkdir -p target/ota
+espflash save-image --chip esp32 --flash-size 4mb \
+  --bootloader "$build_dir/bootloader.bin" \
+  --partition-table "$build_dir/partition-table.bin" \
+  --target-app-partition ota_0 \
+  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-ota.bin
+```
+
+The settings site authenticates the upload with the clock's web access code. It streams the image to the inactive OTA slot, verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted.
+
+The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. An OTA boot is confirmed after initial hardware setup and at least three successful LCD refreshes over at least three seconds. A reset before confirmation allows the rollback-enabled bootloader to select the previous valid application. Internet access is unnecessary for the startup check. USB remains available for recovery. [ESP-IDF OTA and rollback](https://docs.espressif.com/projects/esp-idf/en/v5.4/esp32/api-reference/system/ota.html)
 
 ## Physical acceptance checks
 
@@ -151,5 +172,8 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
 
 11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
+
+12. Upgrade a single-slot Rust build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
+13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

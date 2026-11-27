@@ -4,7 +4,7 @@ This guide applies to the clock firmware preview on the `rust-port` branch.
 
 ## Flash the prebuilt Rust image on macOS
 
-These steps install Rust preview `0.2.0-alpha.9` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.9-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
+These steps install Rust preview `0.2.0-alpha.10` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.10-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps for the one-time USB migration from an older Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
 
 1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
 2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
@@ -15,7 +15,7 @@ These steps install Rust preview `0.2.0-alpha.9` on the original micro-USB ESP32
    "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
      -m esptool --chip esp32 --port "$PORT" \
      write-flash 0x0 \
-     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.9-factory.bin"
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.10-factory.bin"
    ```
 
 3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
@@ -86,4 +86,13 @@ Tap **Timer** on the clock or open **Countdown timer** on the website. Set a dur
 
 When the countdown ends, the clock displays **Timer done**. If the speaker is enabled, the clock also plays the alert tone. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
 
-Firmware updates use USB. A cold restart requires another network time sync.
+## Update firmware over Wi-Fi
+
+The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). That procedure keeps saved settings from an existing Rust installation.
+
+1. On the clock, tap **Web**, open the displayed address, and unlock it.
+2. Under **Firmware update**, choose the [clock application .bin](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
+3. Select **Upload and restart**. Keep the clock powered until it restarts.
+4. Reload the settings page and check the new firmware version. The clock shows a new access code under **Web** after the restart.
+
+A cold restart requires another network time sync.
