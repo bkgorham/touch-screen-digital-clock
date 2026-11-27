@@ -1,6 +1,6 @@
 # Rust clock setup and use
 
-This guide applies to the clock firmware preview on the `rust-port` branch.
+This guide applies to the clock firmware preview on the `main` branch.
 
 ## Flash the prebuilt Rust image on macOS
 

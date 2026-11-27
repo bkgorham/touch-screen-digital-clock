@@ -105,12 +105,12 @@ In a new Terminal session, source `"$HOME/.cargo/env"` and `"$HOME/export-esp.sh
 
 ### 3. Clone and compile the firmware
 
-Authenticate to GitHub with an account that has access to the repository. For a new checkout, run the commands below. If you already cloned the project, switch to `rust-port` and open its `firmware/rust` directory.
+Authenticate to GitHub with an account that has access to the repository. For a new checkout, run the commands below. If you already cloned the project, switch to `main` and open its `firmware/rust` directory.
 
 ```sh
 mkdir -p "$HOME/Developer"
 cd "$HOME/Developer"
-git clone --branch rust-port https://github.com/bkgorham/touch-screen-digital-clock.git
+git clone --branch main https://github.com/bkgorham/touch-screen-digital-clock.git
 cd touch-screen-digital-clock/firmware/rust
 ```
 
