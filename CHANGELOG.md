@@ -1,8 +1,70 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-11-27)
 
-- Updated the README, user guide, and technical reference to match the current firmware and document clean USB installation, settings-preserving USB migration, and Wi-Fi updates.
+- Promoted the beta firmware to `0.3.0`.
+- Consolidated the settings site changes for time zones, hostname certificate rotation, factory reset, shared and individual clock colors, and ambient light diagnostics.
+- Included daily alarm snooze and next-alarm status, configurable countdown defaults and alert durations, flashing alerts, and the touch time-format picker.
+- Updated the README and both guides for the current firmware, USB installation and recovery, and Wi-Fi updates.
+
+## 0.2.0-beta.10 (2026-11-27)
+
+- Added a 12-hour and 24-hour picker that opens by holding the clock face digits.
+
+## 0.2.0-beta.9 (2026-11-27)
+
+- Made the time flash on countdown completion and added a saved timer alert duration, defaulting to six seconds.
+
+## 0.2.0-beta.8 (2026-11-27)
+
+- Added a saved alarm duration and a one-second on/off flash for the clock time while an alarm is active.
+
+## 0.2.0-beta.7 (2026-11-27)
+
+- Added daily alarm snooze with a configurable nine-minute default, live next-alarm status on the settings site, and speaker alerts when a snoozed alarm sounds again. Speaker output defaults to enabled on fresh setups.
+
+## 0.2.0-beta.6 (2026-11-27)
+
+- Added a saved countdown default in web settings and ten-minute adjustment buttons on the clock.
+
+## 0.2.0-beta.5 (2026-11-27)
+
+- Made the ambient light reading explicit on the settings page and surfaced GPIO34 ADC setup and read failures. Retained valid conversions when some samples in a batch fail.
+
+## 0.2.0-beta.4 (2026-11-27)
+
+- Added the four-digit year to the clock face date.
+
+## 0.2.0-beta.3 (2026-11-27)
+
+- Added an embedded analog clock favicon to the settings site.
+
+## 0.2.0-beta.2 (2026-11-27)
+
+- Regenerate the HTTPS certificate and key when the device hostname changes.
+- Apply the shared clock color to both the four digits and the colon.
+
+## 0.2.0-beta.1 (2026-11-27)
+
+- Moved firmware to beta. DHCP recovery now retries address acquisition without deliberately disconnecting the Wi-Fi station.
+- Added ESP-IDF station disconnect reason and signal strength to the USB serial log.
+
+## 0.2.0-alpha.19 (2026-11-27)
+
+- Added an independent color picker for the clock’s colon and preserved existing digit colors on upgrade.
+
+## 0.2.0-alpha.18 (2026-11-27)
+
+- Added persistent web time zone selection under **Clock display**, defaulting to `America/New_York`. The display and daily alarm use the selected local time immediately.
+
+## 0.2.0-alpha.17 (2026-11-27)
+
+- Renamed the clock’s **Web** button to **Info** and moved the clock-face **Set time** control there. First-run manual time setup remains available.
+- Moved factory reset to the authenticated settings website and documented a full erase and reinstall over USB on macOS.
+
+## 0.2.0-alpha.16
+
+- Increased the request-header limit from 512 bytes to 4 KiB on both the HTTPS settings server and the HTTP redirect server to accommodate browser requests that triggered HTTP 431.
 
 ## 0.2.0-alpha.15 (2026-11-27)
 
@@ -79,9 +141,9 @@
 
 ## Versioning and release process
 
-The active firmware version is `package.version` in [Cargo.toml](firmware/rust/Cargo.toml). The clock shows this version under **Web** and on the settings site. For the current toolchain and flashing steps, see [Build and flash from source](docs/technical-reference.md#build-and-flash-from-source).
+The active firmware version is `package.version` in [Cargo.toml](firmware/rust/Cargo.toml). The clock shows this version under **Info** and on the settings site. For the current toolchain and flashing steps, see [Build and flash from source](docs/technical-reference.md#build-and-flash-from-source).
 
 1. Add user-visible changes and technical changes that affect installation, hardware, or compatibility under **Unreleased** as they land. Update the relevant guide in the same change.
 2. For a firmware release, bump the application version and update the README, guide version references, and example image filenames. Use a patch for fixes, a minor version for new features, and the next major version for breaking changes after 1.0. Before 1.0, document breaking changes in the next minor version.
 3. Move the unreleased entries into a dated heading for the new version. Record the verification performed and any remaining hardware checks.
-4. Validate and compile the exact release configuration. Commit the version and changelog together, then tag that commit with the full version, including the prerelease suffix when present, for example `v0.2.0-alpha.15`. Keep documentation-only changes under **Unreleased** when they follow an existing release.
+4. Validate and compile the exact release configuration. Commit the version and changelog together, then tag that commit with the full version, including the prerelease suffix when present, for example `v0.3.0`. Keep documentation-only changes under **Unreleased** when they follow an existing release.

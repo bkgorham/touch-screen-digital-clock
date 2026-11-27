@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clock settings</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
 <style>
 :root{color-scheme:dark;background:#101a22;color:#edf6f8;font:16px system-ui}body{max-width:42rem;margin:auto;padding:1rem}h2{font-size:1.25rem;margin-top:0}h3,h4{font-size:1rem;margin:.4rem 0}section,#unlock{border:1px solid #385463;border-radius:.65rem;padding:1rem;margin:.85rem 0}section form+form{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}nav{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:.6rem 0}nav a{color:#85dece}label{display:block;margin:.6rem 0}button,input,select{font:inherit;padding:.45rem;margin:.15rem;border-radius:.3rem}input[type=checkbox]{vertical-align:middle}button{background:#72d4c2;color:#10201d;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:default}output{display:block;min-height:1.5em;color:#85dece}p{margin:.5em 0}
 </style>
@@ -28,8 +29,14 @@
 <label><input id="twelve" type="checkbox"> 12-hour time</label>
 <button>Save display</button>
 </form>
+<form id="timezoneForm">
+<h3>Time zone</h3>
+<label>Local time zone <select id="timezone" required>{{TIMEZONE_OPTIONS}}</select></label>
+<button>Save time zone</button>
+</form>
 <form id="autoLight">
 <h3>Automatic dimming</h3>
+<p>Light sensor (GPIO34): <output id="lightReading" style="display:inline">Waiting for reading</output></p>
 <p id="lighting"></p>
 <label><input id="autoLightEnabled" type="checkbox"> Use the onboard light sensor</label>
 <button>Save dimming</button>
@@ -39,11 +46,12 @@
 </form>
 <form id="digitColors">
 <h3>Clock digit colors</h3>
-<label>All digits <input id="allDigits" type="color" value="#edf6f4"></label>
-<button type="button" id="saveAllDigits">Save all digits</button>
-<h4>Individual digits</h4>
+<label>Digits and colon <input id="allDigits" type="color" value="#edf6f4"></label>
+<button type="button" id="saveAllDigits">Save all colors</button>
+<h4>Individual colors</h4>
 <label>Hour tens <input id="hourTens" type="color"></label>
 <label>Hour ones <input id="hourOnes" type="color"></label>
+<label>Colon (:) <input id="colonColor" type="color"></label>
 <label>Minute tens <input id="minuteTens" type="color"></label>
 <label>Minute ones <input id="minuteOnes" type="color"></label>
 <button>Save individual colors</button>
@@ -53,11 +61,15 @@
 <h2>Alarm and timer</h2>
 <form id="alarm">
 <h3>Daily alarm</h3>
+<p id="alarmStatus"></p>
 <label>Alarm time <input id="alarmTime" type="time" required></label>
 <label><input id="enabled" type="checkbox"> Enable daily alarm</label>
 <label><input id="sound" type="checkbox"> Enable speaker for alerts</label>
+<label>Snooze minutes <input id="snoozeMinutes" type="number" min="1" max="60" required></label>
+<label>Alarm duration (seconds) <input id="alarmDuration" type="number" min="1" max="600" required></label>
 <button>Save alarm</button>
 <button type="button" id="test">Test alarm</button>
+<button type="button" id="snooze" disabled>Snooze</button>
 <button type="button" id="stop">Stop alert</button>
 </form>
 <form id="timer">
@@ -68,6 +80,17 @@
 <button>Start</button>
 <button type="button" id="pause">Pause</button>
 <button type="button" id="cancel">Cancel</button>
+</form>
+<form id="timerDefault">
+<h3>Default countdown duration</h3>
+<label>Minutes <input id="defaultMinutes" type="number" min="0" max="99" required></label>
+<label>Seconds <input id="defaultSeconds" type="number" min="0" max="59" required></label>
+<button>Save default duration</button>
+</form>
+<form id="timerAlert">
+<h3>Timer alert duration</h3>
+<label>Seconds <input id="timerAlertSeconds" type="number" min="1" max="600" required></label>
+<button>Save timer alert duration</button>
 </form>
 </section>
 <section id="environment">
@@ -97,7 +120,7 @@
 <h3>Hostname</h3>
 <label>Device hostname <input id="hostname" required maxlength="30" autocapitalize="none" spellcheck="false"></label>
 <button>Save hostname and restart</button>
-<p>Use letters, digits, or hyphens. After restart, check the Web screen for the address.</p>
+<p>Use letters, digits, or hyphens. Changing the hostname generates a new HTTPS certificate after restart. Check the Info screen for the new address.</p>
 </form>
 <form id="passwordForm">
 <h3>Web password</h3>
@@ -113,6 +136,11 @@
 <p>Use the application .bin from the clock build. Keep the clock powered during the update.</p>
 <output id="firmwareMessage" aria-live="polite"></output>
 </form>
+<form id="factoryReset">
+<h3>Factory reset</h3>
+<p>Erases Wi-Fi, the web password and certificate, calibration, and all clock settings. The clock restarts into first-run setup.</p>
+<button>Erase settings and restart</button>
+</form>
 </section>
 <button id="lock">Lock settings</button>
 </div>
@@ -122,11 +150,16 @@ const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
 let activeHostname = '';
+let defaultTimerSeconds = 300;
 let version = 0;
 const hexColor = value => '#' + value.toString(16).padStart(6, '0');
 const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
+function fillTimerDuration(minutes, seconds, duration) {
+  $(minutes).value = Math.floor(duration / 60);
+  $(seconds).value = duration % 60;
+}
 function lock(message = '') {
   version++;
   access = '';
@@ -153,26 +186,41 @@ async function refresh(all = false) {
   const requestVersion = version;
   const state = await (await api('/api/status')).json();
   if (requestVersion !== version) return;
+  defaultTimerSeconds = state.timer_default;
   if (all) {
+    fillTimerDuration('minutes', 'seconds', defaultTimerSeconds);
+    fillTimerDuration('defaultMinutes', 'defaultSeconds', defaultTimerSeconds);
     activeHostname = state.hostname;
     $('hostname').value = activeHostname;
     $('brightness').value = state.brightness;
     $('autoLightEnabled').checked = state.auto_light;
     $('twelve').checked = state.twelve_hour;
+    $('timezone').value = state.timezone;
     digitInputs.forEach((id, index) => {
       $(id).value = hexColor(state.digit_colors[index]);
     });
-    if (state.digit_colors.every(color => color === state.digit_colors[0])) {
-      $('allDigits').value = hexColor(state.digit_colors[0]);
+    $('colonColor').value = hexColor(state.colon_color);
+    if (state.digit_colors.every(color => color === state.colon_color)) {
+      $('allDigits').value = hexColor(state.colon_color);
     }
     $('alarmTime').value = time(state.alarm[0]);
     $('enabled').checked = state.alarm[1];
     $('sound').checked = state.alarm[2];
+    $('snoozeMinutes').value = state.snooze_minutes;
+    $('alarmDuration').value = state.alarm_ring_seconds;
+    $('timerAlertSeconds').value = state.timer_ring_seconds;
     $('zip').value = state.zip;
     $('indoorModel').value = state.indoor_model;
   }
-  $('lighting').textContent = state.light_status + ' · Backlight ' + state.applied_brightness + '%' +
-    (state.light_raw === null ? '' : ' · Sensor ' + state.light_raw);
+  let alarmStatus = state.alarm[1] ? 'Waiting for clock time.' : 'Daily alarm off.';
+  if (state.next_alarm) {
+    alarmStatus = (state.snooze_active ? 'Snooze active. Sounds again ' : 'Next alarm: ') + state.next_alarm;
+  }
+  $('alarmStatus').textContent = (state.alarm_ringing ? 'Alarm ringing. ' : '') + alarmStatus;
+  $('snooze').disabled = !state.alarm_ringing || !state.alarm[1];
+  $('lightReading').textContent = state.light_raw === null ?
+    (state.light_error ?? 'Unavailable') : state.light_raw + ' ADC counts';
+  $('lighting').textContent = state.light_status + ' · Backlight ' + state.applied_brightness + '%';
   $('captureDark').disabled = $('captureBright').disabled = state.light_raw === null;
   $('indoorReading').textContent = state.indoor === null ? state.indoor_status :
     state.indoor[0] + ' °F · ' + state.indoor[1] + '% RH';
@@ -218,27 +266,41 @@ $('unlock').onsubmit = event => {
   });
 };
 submit('display', () => ({action:'display', brightness:+$('brightness').value, twelve_hour:$('twelve').checked}));
+submit('timezoneForm', () => ({action:'timezone', name:$('timezone').value}));
 submit('autoLight', () => ({action:'auto_light', enabled:$('autoLightEnabled').checked}));
 $('captureDark').onclick = () => send({action:'capture_light', bright:false});
 $('captureBright').onclick = () => send({action:'capture_light', bright:true});
 submit('digitColors', () => ({
   action: 'digit_colors',
-  colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16))
+  colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16)),
+  colon: parseInt($('colonColor').value.slice(1), 16)
 }));
 $('saveAllDigits').onclick = () => {
   const color = $('allDigits').value;
-  send({action: 'digit_colors', colors: Array(4).fill(parseInt(color.slice(1), 16))}, () => {
+  const rgb = parseInt(color.slice(1), 16);
+  send({action: 'digit_colors', colors: Array(4).fill(rgb), colon: rgb}, () => {
     for (const id of digitInputs) $(id).value = color;
+    $('colonColor').value = color;
   });
 };
 submit('alarm', () => {
   const [hour, minute] = $('alarmTime').value.split(':').map(Number);
-  return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked};
+  return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked, snooze_minutes:+$('snoozeMinutes').value, ring_seconds:+$('alarmDuration').value};
 });
 submit('indoor', () => ({action:'indoor', model:$('indoorModel').value}));
 submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
-submit('timer', () => ({action:'timer_start', seconds:+$('minutes').value*60 + +$('seconds').value}));
-for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
+$('timer').onsubmit = event => {
+  event.preventDefault();
+  const seconds = +$('minutes').value * 60 + +$('seconds').value;
+  send({action:'timer_start', seconds}, () => fillTimerDuration('minutes', 'seconds', defaultTimerSeconds));
+};
+$('timerDefault').onsubmit = event => {
+  event.preventDefault();
+  const seconds = +$('defaultMinutes').value * 60 + +$('defaultSeconds').value;
+  send({action:'timer_default', seconds}, () => fillTimerDuration('minutes', 'seconds', defaultTimerSeconds));
+};
+submit('timerAlert', () => ({action:'timer_alert_duration', seconds:+$('timerAlertSeconds').value}));
+for (const [id, action] of [['test','test_alarm'], ['snooze','snooze_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
   $(id).onclick = () => send({action});
 }
 $('hostnameForm').onsubmit = event => {
@@ -250,7 +312,7 @@ $('hostnameForm').onsubmit = event => {
       return;
     }
     await api('/api/control', {action:'hostname', hostname});
-    $('message').textContent = 'Hostname saved. The clock is restarting. Check its Web screen for the new address.';
+    $('message').textContent = 'Hostname saved. The clock is restarting. Check its Info screen for the new address.';
   });
 };
 $('passwordForm').onsubmit = event => {
@@ -290,6 +352,14 @@ $('firmwareUpdate').onsubmit = event => {
     } catch (error) {
       $('firmwareMessage').textContent = error.message;
     }
+  });
+};
+$('factoryReset').onsubmit = event => {
+  event.preventDefault();
+  if (working || !window.confirm('Erase all saved clock settings and restart?')) return;
+  run(async () => {
+    const response = await api('/api/control', {action:'factory_reset'});
+    lock(await response.text());
   });
 };
 $('lock').onclick = () => lock();

@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware `0.2.0-alpha.15` on `main`.
+This reference covers firmware `0.3.0` on `main`.
 
 ## Hardware
 
@@ -33,7 +33,7 @@ On either bare four-pin sensor, with the grille facing you and the pins down, th
 
 ### Ambient light
 
-The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The light reading is relative and uncalibrated in lux.
+The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The light reading is relative and uncalibrated in lux. The settings page reports ADC setup and read failures with their ESP-IDF error name. The firmware logs setup failures and changes in read error state over USB. Each sample averages successful conversions in an eight-read batch.
 
 Give the onboard photoresistor an opening or a clear light pipe to the room. An opaque divider helps keep the display backlight out of that path.
 
@@ -43,29 +43,31 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors and four configurable digit colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors and five configurable clock colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
-The on-screen time editor sets the local date and time using the configured POSIX timezone and sets seconds to zero. It rejects dates and times that cannot be represented in that timezone. The clock starts SNTP after the network interface comes up, and a later network sync supersedes manual time. Time is formatted using ESP-IDF's POSIX timezone rules. The build defaults to US Eastern time with daylight saving. Set the `CLOCK_TZ` environment variable at build time to select another POSIX rule, such as `UTC0`. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
+The on-screen time editor sets the local date and time using the configured POSIX timezone and sets seconds to zero. It rejects dates and times that cannot be represented in that timezone. The clock starts SNTP after the network interface comes up, and a later network sync supersedes manual time. The settings site offers a curated list of IANA zone names mapped to recurring POSIX rules for ESP-IDF Newlib. NVS stores the selected name. An absent or unrecognized name defaults to `America/New_York`. Saving applies the rule without changing the stored UTC time or the monotonic countdown. The display, manual time editor, and daily alarm use the active rule. Firmware updates carry any changes to jurisdiction rules. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
+The alarm matches the local hour and minute once per day. Its duration is stored in NVS, defaults to 30 seconds, and applies to daily, snoozed, and test alarms. While an alarm is active, the time and AM/PM indicator alternate between visible and hidden once per second using the monotonic elapsed time. The alarm controls stay visible. The snooze interval is saved in NVS and defaults to nine minutes. The pending snooze uses a monotonic deadline in memory, so clock corrections affect the displayed next local time while preserving the delay. The status endpoint reports the next scheduled local date and time, ringing state, and pending snooze. Daily alarms take priority over test and timer alerts. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
 
-The settings website is served by ESP-IDF over local HTTPS when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the device hostname and IP address. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address. Automatic Wi-Fi recovery distinguishes losing association from waiting on DHCP. It retries association without restarting a running station and allows up to 45 seconds for DHCP before renewing association. The serial log reports the firmware version, reset reason, and Wi-Fi state transitions.
+The settings website is served by ESP-IDF over local HTTPS when the station has an IP address and the clock has saved Wi-Fi credentials. The **Info** screen shows the hostname, HTTPS address, and firmware version. Its **Set time** button opens the local time editor even when the clock is offline. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address. Automatic Wi-Fi recovery distinguishes losing association from waiting on DHCP. It retries association if the radio link drops. If the station stays associated without an IP address for 45 seconds, it restarts the DHCP client while keeping the Wi-Fi association. It waits another 45 seconds before retrying DHCP. The USB serial log reports the firmware version, reset reason, Wi-Fi state transitions, and station disconnect reason code and RSSI. The ESP-IDF legacy PCNT, I²C, and timer-group messages are startup deprecation warnings. Use the station-disconnect line to investigate a radio link loss.
 
-On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the password is sent only to the HTTPS settings endpoint. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. The 12/24-hour format is set on the website. The clock-face **Reset** button requires a separate **Erase settings** tap, clears only the application's NVS namespace, and restarts into first-run setup. Reset is unavailable while a firmware upload is in progress. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
+On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the password is sent only to the HTTPS settings endpoint. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. The 12/24-hour format uses the same saved setting from the website and the touchscreen picker. Holding the time digits for 750 ms opens the picker. A separate tap confirms the selection. The website sends factory reset through the authenticated settings endpoint after browser confirmation. It clears the application’s NVS namespace, including the certificate and key, then replies before restarting into first-run setup. Reset is blocked during a firmware upload or pending OTA verification. The four digit colors and the colon color are saved together in NVS as five 24-bit RGB values and converted to RGB565 for rendering. On upgrade, the firmware reads the earlier digit colors and gives the colon its original foreground color.
 
 With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The settings site shows the city and state returned for the saved ZIP code. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
 
 The indoor sensor is disabled by default. The saved web setting selects the start pulse and decoder. Both models share open-drain GPIO27, bounded pulse capture, and checksum validation. The clock reads about every ten seconds and removes the last reading if reception fails. Indoor readings work independently of Wi-Fi after the model is saved.
 
-The countdown uses a monotonic deadline, so network time changes do not change its duration. Pause stores the remaining duration and resume creates a fresh deadline. Countdown state is held in memory. Completion uses the existing alert tone and a separate timer banner.
+The countdown uses a monotonic deadline, so network time changes do not change its duration. Pause stores the remaining duration and resume creates a fresh deadline. NVS stores the default duration in seconds, with a five-minute fallback. The ready timer returns to this default after completion or cancellation. Running and paused state is held in memory. Completion shows a timer banner, flashes the time once per second, and uses the existing speaker tone when enabled. The timer alert has its own NVS duration setting, with a six-second default.
+
+Both HTTP listeners use a 4 KiB request-header buffer. Firmware through `0.2.0-alpha.15` used the ESP-IDF default of 512 bytes, which could return HTTP 431 before the login page or redirect was served.
 
 ## Verify the web certificate
 
-The clock serves settings on TCP 443. Port 80 provides a redirect to the clock's HTTPS address. It generates a per-device P-256 key and self-signed certificate when first connected. The certificate contains the `.local` hostname and the IPv4 address observed when it starts HTTPS. The certificate and key are stored in the same NVS namespace as the clock settings and erased by factory reset. A regular restart reuses them if the hostname and IP are unchanged. If DHCP assigns a different address while the clock is running, use its `.local` name for certificate matching or restart the clock to generate a certificate containing the new IP.
+The clock serves settings on TCP 443. Port 80 provides a redirect to the clock's HTTPS address. It generates a per-device P-256 key and self-signed certificate when first connected. The certificate uses the `.local` hostname as its common name and lists that hostname and the current IPv4 address as subject alternative names. Saving a different hostname invalidates the stored certificate and key. After restart and Wi-Fi reconnection, the clock generates both again for the new name. The certificate and key are stored in the same NVS namespace as the clock settings and erased by factory reset. A regular restart reuses them if the hostname and IP are unchanged. If DHCP assigns a different address while the clock is running, use its `.local` name for certificate matching or restart the clock to generate a certificate containing the new IP.
 
-The clock logs `Web certificate SHA-256` on USB serial when HTTPS starts. With the clock connected by USB, run `espflash monitor --port /dev/cu.usbserial-XXXX` using your board's port. Press **RESET** if the startup log has already passed, then wait for Wi-Fi and HTTPS to come up. In a second Terminal window, retrieve the public certificate using the IP shown under **Web**. Compare the SHA-256 fingerprints before trusting the certificate in your browser or operating system. Repeat verification after a factory reset or anytime the clock generates a replacement certificate.
+The clock logs `Web certificate SHA-256` on USB serial when HTTPS starts. With the clock connected by USB, run `espflash monitor --port /dev/cu.usbserial-XXXX` using your board's port. Press **RESET** if the startup log has already passed, then wait for Wi-Fi and HTTPS to come up. In a second Terminal window, retrieve the public certificate using the IP shown under **Info**. Compare the SHA-256 fingerprints before trusting the certificate in your browser or operating system. Repeat verification after a factory reset or anytime the clock generates a replacement certificate.
 
 ```sh
 CLOCK_IP=192.168.1.23
@@ -132,7 +134,7 @@ cd touch-screen-digital-clock/firmware/rust
 From `firmware/rust`, set a build output path without spaces **before** running Cargo. This also works from a checkout whose name contains spaces, such as `Touch Screen Digital Clock`.
 
 ```sh
-export CARGO_TARGET_DIR=/tmp/touch-clock-https-build
+export CARGO_TARGET_DIR=/tmp/touch-clock-alpha16-build
 cargo build --release --locked
 ```
 
@@ -140,7 +142,7 @@ The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, an
 
 ### 4. Install the OTA layout over USB and verify boot
 
-Use this USB step for a new board or a one-time upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from an earlier build of this firmware. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
+Use this USB step for a new board, an upgrade from a single-slot build, or when you need to update over USB while keeping saved settings. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from an earlier build of this firmware. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
 
 Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
@@ -155,6 +157,36 @@ espflash flash --monitor --flash-size 4mb \
 
 Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
+## Erase the board and reinstall from macOS
+
+Use this when you want a clean reinstall or cannot reach **Device → Factory reset**. It erases the entire SPI flash, including Wi-Fi, calibration, the web password and certificate, and both firmware slots. The second command installs the current build and the clock starts in first-run setup.
+
+Build the firmware first. Exit any serial monitor with **Ctrl+C** and run the following from the build Terminal. Replace the example port with the one shown by `ls /dev/cu.*`.
+
+```sh
+PORT=/dev/cu.usbserial-XXXX
+build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
+test -r "$build_dir/bootloader.bin" &&
+  test -r "$build_dir/partition-table.bin" &&
+  test -r "$build_dir/touch-screen-digital-clock" &&
+  espflash erase-flash --chip esp32 --port "$PORT" &&
+  espflash flash --monitor --port "$PORT" --chip esp32 --flash-size 4mb \
+    --bootloader "$build_dir/bootloader.bin" \
+    --partition-table "$build_dir/partition-table.bin" \
+    --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
+```
+
+Check the serial log for `Clock firmware 0.3.0 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-install-the-ota-layout-over-usb-and-verify-boot).
+
+If you already have a merged factory image, you can erase and reinstall without building from source. Run this from the directory containing the image after setting `PORT` as above.
+
+```sh
+test -r touch-clock-0.3.0-factory.bin &&
+  espflash erase-flash --chip esp32 --port "$PORT" &&
+  espflash write-bin --chip esp32 --port "$PORT" \
+    0x0 touch-clock-0.3.0-factory.bin
+```
+
 ## Build a factory image
 
 From `firmware/rust`, after a successful release build, generate the merged image for a clean USB installation.
@@ -166,7 +198,7 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.2.0-alpha.15-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.0-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [two-slot installation procedure](#4-install-the-ota-layout-over-usb-and-verify-boot).
@@ -195,19 +227,20 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 2. Tap keys at the edges of the screen and enter a test network name and password with mixed case and symbols. Check that the password is masked.
 3. Try an incorrect password. Verify that the device shows the failure and lets you retry. Connect successfully, wait for time sync, and reboot to verify automatic reconnect.
 4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
-5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
-6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
-7. Open **Web**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Apply one color to all digits, then set four distinct colors including red and blue. Confirm the display matches and restores them after reboot.
+5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection. On a test network, delay DHCP for more than 45 seconds and verify that the clock retries IP acquisition without dropping association.
+6. Verify the brightness controls. Press and hold the time digits to open the time format picker, select **24-hour**, and verify that the clock and website show the saved format after reboot. Verify scheduled alarm, speaker test, and settings restoration after reboot. With the speaker enabled, set a short alarm duration and verify that **Test alarm** sounds for that duration while the time flashes once per second. Then snooze a daily alarm, verify the website reports the new time, and confirm the speaker sounds again. Stop the alarm and verify the site shows the next daily occurrence.
+7. Open **Info**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Apply one color with **Save all colors** and verify both digits and colon change. Then set distinct colors for the colon and numerals, including red and blue. Confirm all five colors survive reboot.
 8. Set a valid ZIP code and confirm the website shows the city and state and a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
-9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
+9. Save a default duration on the website and verify it survives reboot. Test both ten-minute buttons on the clock. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner, one-second flash, optional speaker tone, and configured alert duration. Repeat with **Cancel** and verify that the timer does not alert.
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
 11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
 12. Upgrade a single-slot clock build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
 13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
 14. Confirm that a new installation shows an eight-character setup password. Change it in the website, verify that the old password is rejected and the display no longer shows it, then reboot and verify the new password still works.
-15. Put two clocks on the same network and confirm that their default hostnames differ. Rename one clock and verify the new DHCP and mDNS hostname after restart. Use the displayed IP address to verify access from a client without mDNS.
-16. Set a custom hostname, password, digit color, and time format. Open **Reset** and select **Cancel** to verify the settings stay in place. Then confirm **Erase settings** on a test unit and verify that calibration and Wi-Fi setup reopen with factory defaults.
-17. With Wi-Fi skipped, set a local date and time, confirm the time advances, and verify that a short test alarm can trigger offline.
-18. Request the clock on port 80 and verify that it redirects to HTTPS. Match the HTTPS certificate fingerprint to the USB log. Verify that a regular restart on the same address reuses the certificate and that a confirmed factory reset generates a different fingerprint after network setup.
+15. Put two clocks on the same network and confirm that their default hostnames differ. Rename one clock and verify the new DHCP and mDNS hostname after restart. Check that the certificate fingerprint changes and its common name and DNS alternative name match the new hostname. Use the displayed IP address to verify access from a client without mDNS.
+16. Set a custom hostname, password, digit color, and time format. Open **Device → Factory reset** in the unlocked settings site. Select **Erase settings and restart**, then cancel and verify that settings stay in place. Repeat and confirm on a test unit. Verify that calibration and Wi-Fi setup reopen with factory defaults.
+17. With Wi-Fi skipped, set a local date and time, confirm the time advances, reopen **Info → Set time**, and verify that a short test alarm can trigger offline.
+18. Change the time zone from `America/New_York` to `Etc/UTC` and confirm the displayed time changes immediately. Reboot and verify the selection persists. Confirm factory reset restores `America/New_York`.
+19. Open the HTTPS settings page in Brave, unlock it, and save a setting. Also visit the clock on port 80 and verify that it redirects to HTTPS. Match the HTTPS certificate fingerprint to the USB log. Verify that a regular restart on the same address reuses the certificate and that a confirmed factory reset generates a different fingerprint after network setup.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

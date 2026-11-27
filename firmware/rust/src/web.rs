@@ -1,4 +1,5 @@
 use std::{
+    fmt::Write as _,
     net::Ipv4Addr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -26,11 +27,19 @@ pub(crate) struct Status {
     pub brightness: u32,
     pub auto_light: bool,
     pub light_raw: Option<u16>,
+    pub light_error: Option<String>,
     pub light_status: &'static str,
     pub applied_brightness: u32,
     pub twelve_hour: bool,
+    pub timezone: &'static str,
     pub digit_colors: [u32; 4],
+    pub colon_color: u32,
     pub alarm: (u16, bool, bool),
+    pub snooze_minutes: u8,
+    pub alarm_ring_seconds: u16,
+    pub snooze_active: bool,
+    pub alarm_ringing: bool,
+    pub next_alarm: Option<String>,
     pub zip: String,
     pub temperature: Option<i32>,
     pub weather: &'static str,
@@ -39,6 +48,8 @@ pub(crate) struct Status {
     pub indoor_status: &'static str,
     pub indoor: Option<(i32, u16)>,
     pub timer: (&'static str, u32),
+    pub timer_default: u32,
+    pub timer_ring_seconds: u16,
     pub timer_done: bool,
 }
 
@@ -55,6 +66,9 @@ pub(crate) enum Command {
         brightness: u32,
         twelve_hour: bool,
     },
+    Timezone {
+        name: String,
+    },
     AutoLight {
         enabled: bool,
     },
@@ -63,13 +77,17 @@ pub(crate) enum Command {
     },
     DigitColors {
         colors: [u32; 4],
+        colon: Option<u32>,
     },
     Alarm {
         minute: u16,
         enabled: bool,
         sound: bool,
+        snooze_minutes: Option<u8>,
+        ring_seconds: Option<u16>,
     },
     TestAlarm,
+    SnoozeAlarm,
     Dismiss,
     Indoor {
         model: String,
@@ -77,11 +95,18 @@ pub(crate) enum Command {
     Weather {
         zip: String,
     },
+    TimerDefault {
+        seconds: u32,
+    },
+    TimerAlertDuration {
+        seconds: u16,
+    },
     TimerStart {
         seconds: u32,
     },
     TimerPauseResume,
     TimerCancel,
+    FactoryReset,
 }
 
 pub(crate) type Request = (Command, SyncSender<Result<(), &'static str>>);
@@ -113,6 +138,9 @@ pub(crate) fn start(
         let (before, after) = include_str!("settings.html")
             .split_once("{{FIRMWARE_VERSION}}")
             .expect("settings page must include firmware version");
+        let (before_zones, after_zones) = after
+            .split_once("{{TIMEZONE_OPTIONS}}")
+            .expect("settings page must include time zone options");
         let version = env!("CARGO_PKG_VERSION");
         let mut response = request.into_response(
             200,
@@ -127,7 +155,19 @@ pub(crate) fn start(
         )?;
         response.write_all(before.as_bytes())?;
         response.write_all(version.as_bytes())?;
-        response.write_all(after.as_bytes())?;
+        response.write_all(before_zones.as_bytes())?;
+        let mut options = String::new();
+        for zone in crate::timezone::ZONES {
+            write!(options, "<option>{}</option>", zone.name)?;
+        }
+        response.write_all(options.as_bytes())?;
+        response.write_all(after_zones.as_bytes())?;
+        Ok(())
+    })?;
+    server.fn_handler("/favicon.ico", Method::Get, |request| -> Result<()> {
+        request
+            .into_response(200, None, &[("Content-Type", "image/x-icon")])?
+            .write_all(include_bytes!("favicon.ico"))?;
         Ok(())
     })?;
     let redirect_status = status.clone();
@@ -190,6 +230,11 @@ pub(crate) fn start(
                     return Ok(());
                 }
             };
+            let success_message = if matches!(&command, Command::FactoryReset) {
+                "Settings erased. The clock is restarting into first-run setup."
+            } else {
+                "Saved"
+            };
             let (reply, answer) = mpsc::sync_channel(1);
             let outcome = if commands.try_send((command, reply)).is_ok() {
                 answer.recv_timeout(Duration::from_secs(2)).ok()
@@ -197,7 +242,7 @@ pub(crate) fn start(
                 None
             };
             let (status, text) = match outcome {
-                Some(Ok(())) => (200, "Saved"),
+                Some(Ok(())) => (200, success_message),
                 Some(Err(message)) => (400, message),
                 None => (
                     503,
@@ -215,7 +260,7 @@ pub(crate) fn start(
         "/api/firmware",
         Method::Post,
         move |mut request| -> Result<()> {
-            // Keep a physical settings reset from racing flash writes.
+            // Keep a settings reset from racing flash writes.
             let maintenance_guard = maintenance.try_lock();
             let (status, message) = if !authorized(request.header("X-Clock-Code"), &update_password)
             {

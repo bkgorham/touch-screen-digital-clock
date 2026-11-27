@@ -1,12 +1,12 @@
 # Touch Screen Digital Clock
 
-A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The current firmware preview is **0.2.0-alpha.15**.
+A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The current firmware version is **0.3.0**.
 
 - Calibrate the touchscreen at first boot, then connect to 2.4 GHz Wi-Fi for automatic time or set the date and time directly on the screen for offline use.
-- Set a daily alarm or countdown on the clock. Add a passive speaker to the board's onboard amplifier for audible alerts.
-- Open **Web** after connecting to Wi-Fi to find the local HTTPS settings site. It supports 12- or 24-hour time, shared or individual digit colors, web password and hostname changes, and firmware updates.
+- Set a daily alarm with snooze or a countdown on the clock and save your preferred countdown duration in the settings site. Add a passive speaker to the board's onboard amplifier for audible alerts.
+- Open **Info** after connecting to Wi-Fi to find the local HTTPS settings site. It supports time zone selection (default `America/New_York`), 12- or 24-hour time, shared or individual digit colors and a separate colon color, web password and hostname changes, and firmware updates.
 - Show indoor temperature and humidity with an optional DHT11 or DHT22, and outdoor temperature by US ZIP code. Use the onboard light sensor for automatic dimming.
-- Use **Reset** on the clock face to restore factory settings and replace the web certificate on the next Wi-Fi connection.
+- Use **Info → Set time** to adjust the clock locally. Use **Device → Factory reset** on the settings site to erase saved settings and regenerate the web certificate on the next Wi-Fi connection.
 
 ## Documentation
 

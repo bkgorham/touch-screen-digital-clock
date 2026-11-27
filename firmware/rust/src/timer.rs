@@ -5,30 +5,53 @@ use crate::{
     Canvas, ACCENT, BACKGROUND, FOREGROUND, KEY,
 };
 
-const MAX_SECONDS: u32 = 99 * 60 + 59;
+pub(crate) const DEFAULT_KEY: &str = "timer-default";
+pub(crate) const MAX_SECONDS: u32 = 99 * 60 + 59;
+const DEFAULT_SECONDS: u32 = 300;
+const ADJUST_HEIGHT: u32 = 40;
+const ADJUST_BUTTONS: [(i32, i32, u32, &str, i32); 6] = [
+    (10, 92, 72, "-1 min", -60),
+    (85, 92, 72, "+1 min", 60),
+    (160, 92, 72, "-10 sec", -10),
+    (235, 92, 72, "+10 sec", 10),
+    (10, 140, 146, "-10 min", -600),
+    (164, 140, 146, "+10 min", 600),
+];
 
 pub(crate) struct Timer {
+    default_seconds: u32,
     preset: u32,
     paused: Option<Duration>,
     deadline: Option<Instant>,
 }
 
-impl Default for Timer {
-    fn default() -> Self {
+impl Timer {
+    pub(crate) fn new(saved_seconds: Option<u16>) -> Self {
+        let default_seconds = saved_seconds
+            .map(u32::from)
+            .filter(|seconds| (1..=MAX_SECONDS).contains(seconds))
+            .unwrap_or(DEFAULT_SECONDS);
         Self {
-            preset: 300,
+            default_seconds,
+            preset: default_seconds,
             paused: None,
             deadline: None,
         }
     }
-}
 
-impl Timer {
+    pub(crate) fn default_seconds(&self) -> u32 {
+        self.default_seconds
+    }
+
+    pub(crate) fn set_default(&mut self, seconds: u32) {
+        self.default_seconds = seconds;
+        self.preset = seconds;
+    }
+
     pub(crate) fn start(&mut self, seconds: u32) -> bool {
         if !(1..=MAX_SECONDS).contains(&seconds) {
             return false;
         }
-        self.preset = seconds;
         self.paused = None;
         self.deadline = Some(Instant::now() + Duration::from_secs(u64::from(seconds)));
         true
@@ -47,6 +70,7 @@ impl Timer {
     pub(crate) fn cancel(&mut self) {
         self.deadline = None;
         self.paused = None;
+        self.preset = self.default_seconds;
     }
 
     pub(crate) fn expired(&mut self) -> bool {
@@ -88,13 +112,8 @@ impl Timer {
             true,
         );
         if state == "Ready" {
-            for (x, name) in [
-                (10, "-1 min"),
-                (85, "+1 min"),
-                (160, "-10 sec"),
-                (235, "+10 sec"),
-            ] {
-                key(canvas, x, 92, 72, 40, name, KEY);
+            for (x, y, width, name, _) in ADJUST_BUTTONS {
+                key(canvas, x, y, width, ADJUST_HEIGHT, name, KEY);
             }
         }
         key(canvas, 10, 191, 92, 40, "Back", KEY);
@@ -110,21 +129,21 @@ impl Timer {
     }
 
     pub(crate) fn tap(&mut self, x: i32, y: i32) -> bool {
-        if (92..132).contains(&y) && self.deadline.is_none() && self.paused.is_none() {
-            let delta = match x {
-                10..=81 => -60,
-                85..=156 => 60,
-                160..=231 => -10,
-                235..=306 => 10,
-                _ => 0,
-            };
-            self.preset = (self.preset as i32 + delta).clamp(1, MAX_SECONDS as i32) as u32;
-        } else if (191..231).contains(&y) {
+        if (191..231).contains(&y) {
             match x {
                 10..=101 => return true,
                 111..=204 => self.cancel(),
                 214..=309 => self.pause_or_resume(),
                 _ => {}
+            }
+        } else if self.deadline.is_none() && self.paused.is_none() {
+            for (left, top, width, _, delta) in ADJUST_BUTTONS {
+                if (left..left + width as i32).contains(&x)
+                    && (top..top + ADJUST_HEIGHT as i32).contains(&y)
+                {
+                    self.preset = (self.preset as i32 + delta).clamp(1, MAX_SECONDS as i32) as u32;
+                    break;
+                }
             }
         }
         false
@@ -137,7 +156,7 @@ mod tests {
 
     #[test]
     fn pauses_resumes_and_expires_once() {
-        let mut timer = Timer::default();
+        let mut timer = Timer::new(None);
         assert!(!timer.start(0));
         assert!(!timer.start(MAX_SECONDS + 1));
         assert!(timer.start(30));
@@ -150,12 +169,43 @@ mod tests {
         timer.deadline = Some(Instant::now());
         assert!(timer.expired());
         assert!(!timer.expired());
-        assert_eq!(timer.state(), ("Ready", 30));
+        assert_eq!(timer.state(), ("Ready", 300));
+    }
+
+    #[test]
+    fn ten_minute_buttons_clamp_and_do_not_change_the_default() {
+        let mut timer = Timer::new(Some(600));
+        timer.tap(200, 150);
+        assert_eq!(timer.state(), ("Ready", 1200));
+        timer.tap(50, 150);
+        assert_eq!(timer.state(), ("Ready", 600));
+        timer.tap(50, 150);
+        assert_eq!(timer.state(), ("Ready", 1));
+        timer.set_default(MAX_SECONDS - 5);
+        timer.tap(200, 150);
+        assert_eq!(timer.state(), ("Ready", MAX_SECONDS));
+        timer.cancel();
+        assert_eq!(timer.state(), ("Ready", MAX_SECONDS - 5));
+    }
+
+    #[test]
+    fn changing_the_default_leaves_running_and_paused_timers_alone() {
+        let mut timer = Timer::new(Some(600));
+        assert!(timer.start(30));
+        let deadline = timer.deadline;
+        timer.set_default(900);
+        assert_eq!(timer.deadline, deadline);
+        timer.pause_or_resume();
+        let remaining = timer.paused;
+        timer.set_default(1200);
+        assert_eq!(timer.paused, remaining);
+        timer.cancel();
+        assert_eq!(timer.state(), ("Ready", 1200));
     }
 
     #[test]
     fn cancel_clears_paused_countdown() {
-        let mut timer = Timer::default();
+        let mut timer = Timer::new(None);
         assert!(timer.start(300));
         timer.pause_or_resume();
         timer.cancel();

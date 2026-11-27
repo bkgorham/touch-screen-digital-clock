@@ -18,7 +18,7 @@ pub(crate) fn redirect_location(host: &str, hostname: &str, ip: std::net::Ipv4Ad
 }
 
 #[cfg(target_os = "espidf")]
-pub(crate) use device::{credentials, Credentials};
+pub(crate) use device::{credentials, invalidate_saved_identity, Credentials};
 
 #[cfg(target_os = "espidf")]
 mod device {
@@ -51,6 +51,11 @@ mod device {
         pub(crate) fn private_key(&'static self) -> X509<'static> {
             X509::der(&self.private_key)
         }
+    }
+
+    pub(crate) fn invalidate_saved_identity(nvs: &mut EspDefaultNvs) -> Result<()> {
+        nvs.remove(NVS_KEY)?;
+        Ok(())
     }
 
     pub(crate) fn credentials(
