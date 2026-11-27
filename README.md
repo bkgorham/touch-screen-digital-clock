@@ -1,6 +1,6 @@
 # Touch Screen Digital Clock
 
-A standalone ESPHome clock for the Sunton ESP32-2432S028R. The 2.8-inch LCD shows the local time and date in landscape. Tap **Brightness** to cycle through 15%, 65%, and 100%, or tap the right-hand control to switch between 12- and 24-hour time. A local web page controls the backlight, time format, daily alarm, and optional speaker. The firmware runs independently of Home Assistant.
+A touchscreen clock for the Sunton ESP32-2432S028R. The LCD shows the local time and date. Use the screen to set up Wi-Fi, change brightness and time format, and set a daily alarm or countdown timer with optional speaker output. Once the clock is online, its local settings website also lets you set a ZIP code for outdoor temperature.
 
 ## Documentation
 

@@ -2,3 +2,6 @@
 .venv/
 secrets.yaml
 .DS_Store
+
+/firmware/rust/target/
+/firmware/rust/.embuild/

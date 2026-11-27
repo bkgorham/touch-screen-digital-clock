@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clock settings</title>
+<style>
+:root{color-scheme:dark;background:#101a22;color:#edf6f8;font:16px system-ui}body{max-width:42rem;margin:auto;padding:1rem}h2{font-size:1.1rem;margin-top:0}section,form{border:1px solid #385463;border-radius:.65rem;padding:1rem;margin:.85rem 0}label{display:block;margin:.6rem 0}button,input,select{font:inherit;padding:.45rem;margin:.15rem;border-radius:.3rem}input[type=checkbox]{vertical-align:middle}button{background:#72d4c2;color:#10201d;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:default}output{display:block;min-height:1.5em;color:#85dece}p{margin:.5em 0}
+</style>
+<main>
+<h1>Clock settings</h1>
+<form id="unlock">
+<label>Access code <input id="code" required minlength="16" maxlength="16" autocomplete="off" autocapitalize="characters"></label>
+<button>Unlock</button>
+<p>Find the code under <strong>Web</strong> on the clock screen.</p>
+</form>
+<output id="message" aria-live="polite"></output>
+<div id="controls" hidden>
+<form id="display">
+<h2>Display</h2>
+<label>Brightness <select id="brightness"><option value="15">15%</option><option value="65">65%</option><option value="100">100%</option></select></label>
+<label><input id="twelve" type="checkbox"> 12-hour time</label>
+<button>Save display</button>
+</form>
+<form id="alarm">
+<h2>Daily alarm</h2>
+<label>Alarm time <input id="alarmTime" type="time" required></label>
+<label><input id="enabled" type="checkbox"> Enable daily alarm</label>
+<label><input id="sound" type="checkbox"> Enable speaker for alerts</label>
+<button>Save alarm</button>
+<button type="button" id="test">Test alarm</button>
+<button type="button" id="stop">Stop alert</button>
+</form>
+<form id="weather">
+<h2>Outdoor temperature</h2>
+<p id="outdoor"></p>
+<label>US ZIP code <input id="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>
+<button>Save location</button>
+<p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</small></p>
+</form>
+<form id="timer">
+<h2>Countdown timer</h2>
+<p id="remaining"></p>
+<label>Minutes <input id="minutes" type="number" min="0" max="99" value="5" required></label>
+<label>Seconds <input id="seconds" type="number" min="0" max="59" value="0" required></label>
+<button>Start</button>
+<button type="button" id="pause">Pause</button>
+<button type="button" id="cancel">Cancel</button>
+</form>
+<button id="lock">Lock settings</button>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let access = sessionStorage.getItem('clockCode') || '';
+let working = false;
+let version = 0;
+const pad = value => String(value).padStart(2, '0');
+const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
+function lock(message = '') {
+  version++;
+  access = '';
+  sessionStorage.removeItem('clockCode');
+  $('code').value = '';
+  $('controls').hidden = true;
+  $('unlock').hidden = false;
+  $('message').textContent = message;
+}
+async function api(path, data) {
+  const headers = {'X-Clock-Code': access};
+  const options = {headers, cache: 'no-store'};
+  if (data) {
+    options.method = 'POST';
+    options.body = JSON.stringify(data);
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(path, options);
+  if (response.status === 401) lock('Check the code on the clock.');
+  if (!response.ok) throw Error(await response.text());
+  return response;
+}
+async function refresh(all = false) {
+  const requestVersion = version;
+  const state = await (await api('/api/status')).json();
+  if (requestVersion !== version) return;
+  if (all) {
+    $('brightness').value = state.brightness;
+    $('twelve').checked = state.twelve_hour;
+    $('alarmTime').value = time(state.alarm[0]);
+    $('enabled').checked = state.alarm[1];
+    $('sound').checked = state.alarm[2];
+    $('zip').value = state.zip;
+  }
+  $('outdoor').textContent = state.temperature === null ? state.weather :
+    state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
+  $('remaining').textContent = state.timer_done ? 'Timer done' : state.timer[0] + ' · ' + time(state.timer[1]);
+  $('pause').textContent = state.timer[0] === 'Paused' ? 'Resume' : 'Pause';
+  $('pause').disabled = $('cancel').disabled = state.timer[0] === 'Ready';
+  $('controls').hidden = false;
+  $('unlock').hidden = true;
+}
+async function run(action) {
+  if (working) return;
+  version++;
+  working = true;
+  try { await action(); }
+  catch (error) { $('message').textContent = error.message; }
+  finally { working = false; }
+}
+function submit(id, data) {
+  $(id).onsubmit = event => {
+    event.preventDefault();
+    send(data());
+  };
+}
+function send(data) {
+  return run(async () => {
+    const response = await api('/api/control', data);
+    await refresh();
+    $('message').textContent = await response.text();
+  });
+}
+$('unlock').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    access = $('code').value.trim().toUpperCase();
+    await refresh(true);
+    if (access) sessionStorage.setItem('clockCode', access);
+    $('message').textContent = '';
+  });
+};
+submit('display', () => ({action:'display', brightness:+$('brightness').value, twelve_hour:$('twelve').checked}));
+submit('alarm', () => {
+  const [hour, minute] = $('alarmTime').value.split(':').map(Number);
+  return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked};
+});
+submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
+submit('timer', () => ({action:'timer_start', seconds:+$('minutes').value*60 + +$('seconds').value}));
+for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
+  $(id).onclick = () => send({action});
+}
+$('lock').onclick = () => lock();
+if (access) run(() => refresh(true));
+setInterval(() => {
+  if (access && !working && !$('controls').hidden) {
+    refresh().catch(error => $('message').textContent = error.message);
+  }
+}, 1500);
+</script>
+</html>

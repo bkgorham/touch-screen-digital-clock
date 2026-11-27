@@ -1,38 +1,68 @@
-# End-user guide
+# Rust clock setup and use
 
-## Connect the clock to Wi-Fi
+This guide applies to the clock firmware preview on the `rust-port` branch.
 
-These steps start with the clock firmware already installed. For a new board or an update, follow [Build and flash](technical-reference.md#build-and-flash).
+## Flash the prebuilt Rust image on macOS
 
-1. Power the board over USB. The screen shows **Waiting for network time** until the clock synchronizes.
-2. On a phone or computer, join the `touch-clock-xxxxxx` Wi-Fi hotspot. The suffix identifies your device. Enter the setup password configured when the firmware was built.
-3. Open the captive portal or visit `http://192.168.4.1/` while connected to the hotspot. Select your 2.4 GHz Wi-Fi network and enter its password.
-4. Rejoin your regular Wi-Fi network. To open the clock controls, browse to `http://touch-clock-xxxxxx.local/` using the actual suffix from setup, then enter the clock's web username and password. If the hostname fails to resolve, use the board's IP address from your router.
+These steps install Rust preview `0.2.0-alpha.5` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
 
-The clock uses the timezone chosen when the firmware was built. If the displayed time is consistently off by several hours, check that setting with the person who installed the firmware.
+1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
+2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
 
-## Use the touchscreen
+   ```sh
+   PORT=/dev/cu.usbserial-XXXX
 
-- Tap **Brightness** on the lower left to cycle through 15%, 65%, and 100%.
-- Tap **Switch to 24h** or **Switch to 12h** on the lower right to change the time format.
-- When the alarm banner appears, tap anywhere on the screen to dismiss it.
+   "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
+     -m esptool --chip esp32 --port "$PORT" \
+     write-flash 0x0 \
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin"
+   ```
 
-## Set a daily alarm
+3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
 
-1. Open the clock's web controls. Set **Daily Alarm Time** and turn on **Enable Daily Alarm**. The default alarm time is 07:00 and the alarm is initially disabled.
-2. For sound, [connect a compatible passive speaker](technical-reference.md#speaker), then turn on **Enable Speaker**. The visual alarm works with sound disabled.
-3. Select **Test Alarm** to check the display and speaker. The alarm lasts about 30 seconds. Tap the screen or select **Stop Alarm** to stop it early.
+If `esptool` stays at **Connecting…**, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry. The factory image includes the bootloader, partition table, and application. Write this merged image at address `0x0`.
 
-The alarm wakes the backlight if it was switched off. To turn off future alarms, switch off **Enable Daily Alarm**. To silence future alarms while keeping the visual alert, switch off **Enable Speaker**.
+## Calibrate the touchscreen
 
-## Troubleshoot
+On the first boot with this firmware, the clock shows **Touch calibration** before Wi-Fi setup or reconnecting to a saved network. Press and briefly hold the center of each crosshair until the next one appears, then lift your finger. A blunt stylus helps with small targets. The clock saves the calibration when all four points line up.
 
-| Symptom | What to check |
-| --- | --- |
-| The clock stays on **Waiting for network time** | Verify that the clock joined Wi-Fi and can reach a network time server. After a restart, the clock needs a fresh time sync. |
-| The clock loses Wi-Fi after setting the time | It keeps time while it remains powered. Use the setup hotspot if you need to reconnect it. |
-| The web controls do not open | Put your phone or computer on the same local network as the clock and try the board's IP address. |
-| Buttons respond in the wrong part of the screen | Check the [panel profile and calibration](technical-reference.md#board-variants-and-touch-calibration). |
-| The alarm appears but there is no sound | Check **Enable Speaker**, the speaker connection, and **Test Alarm**. |
+To recalibrate, press and hold the touchscreen while pressing **RESET**. Keep holding until **Touch calibration** appears, then lift and follow the targets. Calibrating again preserves Wi-Fi and alarm settings.
 
-See the [changelog](../CHANGELOG.md) for changes by firmware version.
+## Set up Wi-Fi on the clock
+
+1. Power on the clock after installing the Rust firmware. The **Wi-Fi setup** screen opens when the clock has no saved network.
+2. Tap **Network** and enter the exact name of your 2.4 GHz network. Tap **Password** and enter its password. The keyboard switch cycles lowercase, uppercase, and symbols. Password characters appear as asterisks. Leave the password field empty for an open network.
+3. Tap **Connect** and wait for the attempt to finish. If it fails, correct the details and try again. You can also choose **Skip** and return to setup later by tapping **Wi-Fi** on the clock.
+4. After connecting, the clock saves the network and returns to the time and date screen. **Waiting for network time** appears until the first time sync.
+
+On later starts, the clock tries the saved network automatically. If the connection fails, the setup screen opens with the saved network name. The clock defaults to 65% backlight and 12-hour time on its first run. Brightness and time format changes are remembered. The preview defaults to US Eastern time.
+
+## Change or forget Wi-Fi
+
+Tap **Wi-Fi** on the clock and enter the new network details. The saved network is replaced when the new connection succeeds. To clear the saved network and return to first-boot Wi-Fi setup, tap **Forget Wi-Fi** and confirm. Brightness, time format, and alarm settings are retained. If the network goes away after time has synchronized, the clock keeps time while powered and tries to reconnect.
+
+The keyboard accepts printable ASCII. It supports open networks and compatible WPA personal networks using a password of 8–63 characters.
+
+## Use the clock and alarm
+
+- Tap **Light** to cycle through 15%, 65%, and 100%, or tap **24h** or **12h** to change the time format.
+- Tap **Alarm** to edit the alarm time, enable the daily alarm, enable the optional speaker, or test the alarm. The alarm starts at 07:00 with the alarm and speaker disabled.
+- Tap anywhere while the alarm banner is visible to stop it. The alert also stops after 30 seconds. For speaker installation, see the [speaker wiring](technical-reference.md#speaker).
+
+## Open the settings website
+
+After connecting the clock to Wi-Fi, tap **Web** on the clock. On a phone or computer on the same network, open the HTTP address shown and enter the access code from the display. The code changes when the clock restarts. The site uses local HTTP, so use it on a trusted network.
+
+The site lets you change brightness and the time format, set and test the alarm, configure outdoor temperature, and control the countdown timer. Use the clock screen for Wi-Fi credentials.
+
+## Show outdoor temperature
+
+Open **Outdoor temperature** in the settings website, enter a five-digit US ZIP code, and select **Save location**. The temperature appears in °F on the clock and the website after the first successful update. Clear the ZIP field and save to turn the reading off. The weather comes from [Open-Meteo](https://open-meteo.com/).
+
+## Use the countdown timer
+
+Tap **Timer** on the clock or open **Countdown timer** on the website. Set a duration from 1 second to 99 minutes 59 seconds, then select **Start**. You can pause, resume, or cancel it from either place. The clock keeps counting when you return to the clock face or close the website.
+
+When the countdown ends, the clock displays **Timer done**. If the speaker is enabled, the clock also plays the alert tone. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+
+Firmware updates use USB. A cold restart requires another network time sync.
