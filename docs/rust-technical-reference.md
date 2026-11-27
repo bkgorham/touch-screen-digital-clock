@@ -8,7 +8,9 @@ The clock starts SNTP after the network interface comes up. Time is formatted us
 
 The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The touchscreen settings provide the alarm and display controls for this preview. Web controls and OTA are pending, along with alternate LCD profiles.
 
-## Build and flash
+## Build and flash from source
+
+For the local prebuilt image, use the [macOS USB flashing instructions](rust-user-guide.md#flash-the-prebuilt-rust-image-on-macos).
 
 Install stable Rust with `rustup`, then install the Xtensa toolchain and the flash tools. ESP-IDF 5.4.2 and the Rust dependencies are selected by [Cargo configuration](../firmware/rust/.cargo/config.toml) and [Cargo.lock](../firmware/rust/Cargo.lock). This preview was built with Espressif's Rust toolchain 1.97.0.0. See the [Rust on ESP toolchain guide](https://docs.espressif.com/projects/rust/book/getting-started/toolchain.html).
 

@@ -6,6 +6,7 @@
 - Added first-boot Wi-Fi entry on the touchscreen, retry and recovery for saved networks, and a confirmed option to forget Wi-Fi.
 - Added Rust touchscreen controls for brightness, 12/24-hour time, and the daily alarm with optional speaker output.
 - Added separate Rust user and technical guides. Verified the ESP32 release build, flash image size, and Wi-Fi form input on the host. Web controls, OTA, and physical board validation remain pending.
+- Documented USB flashing with the prebuilt Rust factory image and manual bootloader recovery.
 
 ## 0.1.0 (2026-11-27)
 

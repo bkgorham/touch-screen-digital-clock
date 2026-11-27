@@ -2,6 +2,26 @@
 
 This guide applies to the Rust preview on the `rust-port` branch. For the tagged ESPHome firmware, see the [ESPHome end-user guide](user-guide.md).
 
+## Flash the prebuilt Rust image on macOS
+
+These steps install Rust preview `0.2.0-alpha.1` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.1-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](rust-technical-reference.md#build-and-flash-from-source).
+
+1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
+2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
+
+   ```sh
+   PORT=/dev/cu.usbserial-XXXX
+
+   "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
+     -m esptool --chip esp32 --port "$PORT" \
+     write-flash 0x0 \
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.1-factory.bin"
+   ```
+
+3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
+
+If `esptool` stays at **Connecting…**, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry. The factory image includes the bootloader, partition table, and application. Write this merged image at address `0x0`.
+
 ## Set up Wi-Fi on the clock
 
 1. Power on the clock after installing the Rust firmware. The **Wi-Fi setup** screen opens when the clock has no saved network.
