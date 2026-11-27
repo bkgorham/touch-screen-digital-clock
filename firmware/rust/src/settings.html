@@ -121,6 +121,7 @@
 const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
+let activeHostname = '';
 let version = 0;
 const hexColor = value => '#' + value.toString(16).padStart(6, '0');
 const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
@@ -153,7 +154,8 @@ async function refresh(all = false) {
   const state = await (await api('/api/status')).json();
   if (requestVersion !== version) return;
   if (all) {
-    $('hostname').value = state.hostname;
+    activeHostname = state.hostname;
+    $('hostname').value = activeHostname;
     $('brightness').value = state.brightness;
     $('autoLightEnabled').checked = state.auto_light;
     $('twelve').checked = state.twelve_hour;
@@ -242,7 +244,12 @@ for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause',
 $('hostnameForm').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    await api('/api/control', {action:'hostname', hostname:$('hostname').value});
+    const hostname = $('hostname').value.trim().toLowerCase();
+    if (hostname === activeHostname) {
+      $('message').textContent = 'Hostname is already set.';
+      return;
+    }
+    await api('/api/control', {action:'hostname', hostname});
     $('message').textContent = 'Hostname saved. The clock is restarting. Check its Web screen for the new address.';
   });
 };

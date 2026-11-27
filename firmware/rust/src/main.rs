@@ -3,6 +3,7 @@ mod ambient;
 mod calibration;
 mod identity;
 mod indoor;
+mod reconnect;
 mod setup;
 mod timer;
 mod update;
@@ -542,6 +543,11 @@ fn draw_web(
 fn main() -> Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let reset_reason = unsafe { esp_idf_svc::sys::esp_reset_reason() };
+    log::info!(
+        "Clock firmware {} starting (reset reason {reset_reason})",
+        env!("CARGO_PKG_VERSION")
+    );
     set_timezone()?;
 
     let peripherals = Peripherals::take()?;
@@ -554,7 +560,9 @@ fn main() -> Result<()> {
         event_loop,
     )?;
     let hostname = identity::hostname(&nvs)?;
-    identity::apply_hostname(wifi.wifi().sta_netif(), &hostname)?;
+    if let Err(error) = identity::apply_hostname(wifi.wifi().sta_netif(), &hostname) {
+        log::warn!("Could not set DHCP hostname: {error}");
+    }
     let web_password = Arc::new(Mutex::new(identity::Password::load(&nvs)?));
     let mut mdns = None;
     let mut sntp = None;
@@ -703,7 +711,8 @@ fn main() -> Result<()> {
     let mut was_pressed = false;
     let mut redraw = true;
     let mut last_frame = Instant::now();
-    let mut last_reconnect = Instant::now();
+    let mut reconnect = reconnect::Reconnect::new(Instant::now());
+    let mut sntp_attempt = None;
     loop {
         if reboot_requested.load(Ordering::Acquire)
             && reboot_started.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1)
@@ -746,9 +755,6 @@ fn main() -> Result<()> {
                         Action::Cancel => {
                             if replacing_wifi && wifi.is_started()? {
                                 wifi.stop()?;
-                                last_reconnect = Instant::now()
-                                    .checked_sub(Duration::from_secs(15))
-                                    .unwrap_or(last_reconnect);
                             }
                             replacing_wifi = false;
                             setup = None;
@@ -821,24 +827,57 @@ fn main() -> Result<()> {
         }
         was_pressed = point.is_some();
 
-        let online = wifi.wifi().is_up()?;
-        if online && sntp.is_none() {
-            sntp = Some(EspSntp::new_default()?);
+        let now = Instant::now();
+        let link = if !wifi.is_started()? {
+            reconnect::Link::Stopped
+        } else if wifi.wifi().is_up()? {
+            reconnect::Link::Online
+        } else if wifi.is_connected()? {
+            reconnect::Link::WaitingForAddress
+        } else {
+            reconnect::Link::Disconnected
+        };
+        if reconnect.observe(link, now) {
+            log::info!("Wi-Fi status: {link:?}");
+            redraw = true;
         }
-        if setup.is_none()
-            && configured
-            && !online
-            && last_reconnect.elapsed() >= Duration::from_secs(15)
+        let online = link == reconnect::Link::Online;
+        if online
+            && sntp.is_none()
+            && sntp_attempt
+                .is_none_or(|at: Instant| now.duration_since(at) >= Duration::from_secs(10))
         {
-            last_reconnect = Instant::now();
-            if let Some((ssid, password)) = nvs
-                .get_str(WIFI_KEY, &mut saved_buffer)?
-                .and_then(|saved| saved.split_once('\n'))
-            {
-                if let Err(error) = start_station(&mut wifi, ssid, password)
-                    .and_then(|()| Ok(wifi.wifi_mut().connect()?))
-                {
-                    log::warn!("Could not restart Wi-Fi connection: {error}");
+            sntp_attempt = Some(now);
+            match EspSntp::new_default() {
+                Ok(service) => sntp = Some(service),
+                Err(error) => log::warn!("Could not start network time: {error}"),
+            }
+        }
+        if setup.is_none() && configured {
+            if let Some(action) = reconnect.retry(now) {
+                let mut attempt = || -> Result<()> {
+                    match action {
+                        reconnect::Action::RestoreSavedStation => {
+                            if let Some((ssid, password)) = nvs
+                                .get_str(WIFI_KEY, &mut saved_buffer)?
+                                .and_then(|saved| saved.split_once('\n'))
+                            {
+                                start_station(&mut wifi, ssid, password)?;
+                                wifi.wifi_mut().connect()?;
+                            }
+                        }
+                        reconnect::Action::Associate => wifi.wifi_mut().connect()?,
+                        reconnect::Action::RenewAssociation => {
+                            log::warn!(
+                                "No DHCP address after 45 seconds; renewing Wi-Fi association"
+                            );
+                            wifi.wifi_mut().disconnect()?;
+                        }
+                    }
+                    Ok(())
+                };
+                if let Err(error) = attempt() {
+                    log::warn!("Wi-Fi recovery failed ({action:?}): {error}");
                 }
             }
         }
@@ -882,7 +921,7 @@ fn main() -> Result<()> {
                     Err(error) => log::warn!("Could not start web settings: {error}"),
                 }
             }
-        } else if web_server.is_some() {
+        } else if !configured && web_server.is_some() {
             web_server = None;
             web_retry = None;
         }
@@ -905,9 +944,11 @@ fn main() -> Result<()> {
                     } => {
                         let name = identity::normalize_hostname(&requested)
                             .ok_or("Use 1–30 letters, digits or hyphens, with at least one letter and no leading or trailing hyphen.")?;
-                        identity::set_hostname(&mut nvs, &name)
-                            .map_err(|_| "Could not save hostname.")?;
-                        restart_after_reply = true;
+                        if name != hostname {
+                            identity::set_hostname(&mut nvs, &name)
+                                .map_err(|_| "Could not save hostname.")?;
+                            restart_after_reply = true;
+                        }
                     }
                     Command::Display {
                         brightness: percent,
@@ -1067,7 +1108,7 @@ fn main() -> Result<()> {
             } else if timer_menu {
                 timer.draw(&mut canvas);
             } else if web_menu {
-                let address = if web_server.is_some() {
+                let address = if online && web_server.is_some() {
                     wifi.wifi()
                         .sta_netif()
                         .get_ip_info()
