@@ -8,25 +8,13 @@ The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI
 | --- | --- |
 | LCD SPI | CLK GPIO14, MOSI GPIO13, CS GPIO15, DC GPIO2 |
 | LCD backlight | GPIO21, LEDC channel 0 |
-| Touch SPI | CLK GPIO25, MOSI GPIO32, MISO GPIO39, CS GPIO33, IRQ GPIO36 |
+| Touch SPI | CLK GPIO25, MOSI GPIO32, MISO GPIO39, CS GPIO33 |
 | Speaker amplifier input | GPIO26, LEDC channel 2 |
 | Onboard photoresistor | GPIO34, reserved for future use |
 
 ### Speaker
 
-With USB power disconnected, plug a passive speaker rated for your board revision into the two-pin **SPK / P4** output marked **Speak** in the datasheet. The onboard amplifier drives both pins. Keep both speaker terminals isolated from ground. The firmware sends RTTTL tones as PWM to the amplifier input. The speaker and backlight use separate LEDC timers so tone frequency changes keep the backlight PWM independent.
-
-### Board variants and touch calibration
-
-Inspect the connector layout and identify the LCD controller before changing the profile. The following substitutions are in [clock.yaml](../firmware/standalone/clock.yaml).
-
-| LCD | `panel_model` | `panel_rotation` |
-| --- | --- | --- |
-| ILI9341, original micro-USB | `ESP32-2432S028` | `90` |
-| ST7789V, resistive-touch variant | `ESP32-2432S028-7789` | `90` |
-| ILI9342, resistive-touch variant | `ESP32-2432S028-9342` | `0` |
-
-Verify all four touch corners and both lower controls on the board after changing the display profile. Adjust the XPT2046 raw limits and axis transforms using the [ESPHome touch calibration guide](https://esphome.io/components/touchscreen/#calibrating-the-touchscreen). The alternate configurations are starting points for board bring-up.
+With USB power disconnected, plug a passive speaker rated for your board revision into the two-pin **SPK / P4** output marked **Speak** in the datasheet. The onboard amplifier drives both pins. Keep both speaker terminals isolated from ground. The firmware sends a 2.5 kHz PWM tone to the amplifier input. The speaker and backlight use separate LEDC timers so tone frequency changes keep the backlight PWM independent.
 
 ### Datasheet provenance
 
@@ -34,38 +22,93 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-| Feature | Implementation |
-| --- | --- |
-| Clock and display | [clock.yaml](../firmware/standalone/clock.yaml) uses SNTP, the configured timezone, and an 8-bit LCD framebuffer. The display refreshes every second. Touch and alarm actions can request immediate refreshes. |
-| Backlight and format | ESPHome restores the backlight and 12-hour format setting across restarts. First boot starts at 65% brightness in 12-hour format. |
-| Wi-Fi and controls | A password-protected setup hotspot provisions Wi-Fi. ESPHome hosts the controls on local HTTP with digest authentication. The build uses a separate OTA password. |
-| Daily alarm | [alarm.yaml](../firmware/standalone/alarm.yaml) checks the scheduled local hour and minute once per second while time is valid. It records the local day to prevent duplicate daily triggers. The saved alarm time includes seconds, but scheduling uses minute precision. |
-| Alarm output | The alarm script wakes a switched-off backlight, shows a banner, and runs for about 30 seconds. It plays a tone every two seconds if the speaker is enabled. A test uses the same output script. |
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 2-bit indexed framebuffer.
 
-After initial SNTP sync, timekeeping continues during network outages while the board stays powered. A reboot requires another sync. The initial firmware defers countdown, battery-backed timekeeping, ambient-light dimming, and indoor temperature. The onboard photoresistor is a candidate for relative light sensing. Place a future temperature sensor away from the heat of the ESP32 and display.
+Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
-## Build and flash
+The clock starts SNTP after the network interface comes up. Time is formatted using ESP-IDF's POSIX timezone rules. The build defaults to US Eastern time with daylight saving. Set the `CLOCK_TZ` environment variable at build time to select another POSIX rule, such as `UTC0`. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-Use Python 3.12–3.14, ESPHome 2026.10.2, and a USB data cable. From the repository root:
+The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The touchscreen settings provide the alarm and display controls for this preview. Web controls and OTA are pending, along with alternate LCD profiles.
 
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install esphome==2026.10.2
-cd firmware/standalone
-cp secrets.yaml.example secrets.yaml
-```
+## Build and flash from source
 
-Set your timezone, web credentials, setup hotspot password, and OTA password in `secrets.yaml`. The first build requires network access for dependencies, including fonts. Connect the board, then run:
+Start here on a Mac with no development tools installed. You need an ESP32-2432S028R, a USB data cable, internet access, and access to the private GitHub repository. If you already have a factory image, use the [prebuilt-image instructions](user-guide.md#flash-the-prebuilt-rust-image-on-macos).
+
+### 1. Install the macOS prerequisites
+
+Open Terminal and request Apple's Command Line Tools. Complete the installer before continuing.
 
 ```sh
-esphome config clock.yaml
-esphome compile clock.yaml
-esphome run clock.yaml
+xcode-select --install
 ```
 
-Select the USB serial port for the first flash. From the same directory, use `esphome run clock.yaml --device HOST` for later Wi-Fi updates, replacing `HOST` with the board's hostname or IP address.
+Check that Git and Python 3 are available. If `python3` is missing, install Python 3 from [Python.org](https://www.python.org/downloads/macos/).
 
-## Hardware acceptance checks
+```sh
+git --version
+python3 --version
+```
 
-After a successful compile, verify USB boot, Wi-Fi provisioning, SNTP sync, both touch controls, settings restoration after reboot, and OTA on the target board. Test the alarm with sound disabled and with a compatible speaker attached. Confirm a screen tap stops it, an alarm wakes a switched-off backlight, and the scheduled alarm fires once in the selected minute. Record firmware version, board revision, and observed results when reporting a test.
+Install stable Rust and Cargo with the official `rustup` installer. Choose the default installation when prompted. [Rust installation guide](https://rust-lang.org/tools/install/)
+
+```sh
+cd "$HOME"
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+cargo --version
+```
+
+### 2. Install the ESP32 build and flash tools
+
+Run these commands from your home directory. The ESP32 uses the Espressif Xtensa toolchain. [Rust on ESP toolchain guide](https://docs.espressif.com/projects/rust/book/getting-started/toolchain.html)
+
+```sh
+cargo +stable install espup --locked
+cargo +stable install ldproxy --locked
+cargo +stable install espflash --version 4.7.0 --locked
+espup install --targets esp32 --toolchain-version 1.97.0.0
+source "$HOME/export-esp.sh"
+rustc +esp --version
+espflash --version
+```
+
+In a new Terminal session, source `"$HOME/.cargo/env"` and `"$HOME/export-esp.sh"` again before building.
+
+### 3. Clone and compile the firmware
+
+Authenticate to GitHub with an account that has access to the repository. Clone into a path without spaces because the ESP-IDF build requires a space-free output path. If you already cloned the project, switch to `rust-port` and open its `firmware/rust` directory.
+
+```sh
+mkdir -p "$HOME/Developer"
+cd "$HOME/Developer"
+git clone --branch rust-port https://github.com/bkgorham/touch-screen-digital-clock.git
+cd touch-screen-digital-clock/firmware/rust
+cargo build --release --locked
+```
+
+The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. For an existing checkout under a path with spaces, run `export CARGO_TARGET_DIR=/tmp/touch-clock-build` before building. If your ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces`.
+
+### 4. Flash over USB and verify boot
+
+Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` and run:
+
+```sh
+build_dir="${CARGO_TARGET_DIR:-target}/xtensa-esp32-espidf/release"
+espflash flash --monitor --flash-size 4mb \
+  --bootloader "$build_dir/bootloader.bin" \
+  --partition-table "$build_dir/partition-table.bin" \
+  "$build_dir/touch-screen-digital-clock"
+```
+
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password there and check that the displayed time updates after synchronization. Press **Ctrl+C** to leave the serial monitor.
+
+## Physical acceptance checks
+
+1. Flash over USB. With no saved Rust network, verify that the setup form appears at 65% backlight and that the clock starts in 12-hour mode.
+2. Tap keys at the edges of the screen and enter a test network name and password with mixed case and symbols. Check that the password is masked.
+3. Try an incorrect password. Verify that the device shows the failure and lets you retry. Connect successfully, wait for time sync, and reboot to verify automatic reconnect.
+4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
+5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
+6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
+
+See the [end-user guide](user-guide.md) for the steps users follow on the screen.
