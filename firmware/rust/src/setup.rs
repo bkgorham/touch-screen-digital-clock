@@ -20,6 +20,7 @@ const KEYS: [[&str; 4]; 3] = [
 pub(crate) enum Action {
     Redraw,
     Connect,
+    SetTime,
     Cancel,
     Forget,
     None,
@@ -49,6 +50,7 @@ impl Setup {
             return Action::None;
         }
         match y {
+            2..=22 if (215..310).contains(&x) => return Action::SetTime,
             25..=50 => self.password_selected = false,
             51..=77 => self.password_selected = true,
             89..=188 if (10..310).contains(&x) => {
@@ -98,7 +100,6 @@ impl Setup {
 
     pub(crate) fn draw(&self, canvas: &mut Canvas, configured: bool) {
         canvas.reset(BACKGROUND);
-        label(canvas, 160, 18, "Wi-Fi setup", ACCENT, true);
         if self.confirm_forget {
             label(
                 canvas,
@@ -112,6 +113,9 @@ impl Setup {
             key(canvas, 162, 180, 148, 46, "Forget Wi-Fi", ACCENT);
             return;
         }
+
+        label(canvas, 160, 18, "Wi-Fi setup", ACCENT, true);
+        key(canvas, 215, 2, 95, 21, "Set time", KEY);
 
         let mask = "*".repeat(self.password.len().min(26));
         let ssid = &self.ssid[self.ssid.len().saturating_sub(27)..];

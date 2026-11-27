@@ -4,12 +4,14 @@ mod calibration;
 mod factory;
 mod identity;
 mod indoor;
+mod manual_time;
 mod reconnect;
 mod setup;
 mod timer;
 mod update;
 mod weather;
 mod web;
+mod web_tls;
 
 use std::{
     convert::Infallible,
@@ -408,6 +410,9 @@ fn draw_clock(
     alert: Option<&str>,
 ) {
     canvas.reset(BACKGROUND);
+    if alert.is_none() {
+        key(canvas, 228, 3, 82, 24, "Set time", KEY);
+    }
     let mut digits = String::from("--:--");
     if let Some(local) = local {
         let weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][local.tm_wday as usize];
@@ -555,7 +560,7 @@ fn draw_web(
             canvas,
             160,
             94,
-            &format!("http://{address}/"),
+            &format!("https://{address}/"),
             FOREGROUND,
             true,
         );
@@ -683,6 +688,7 @@ fn main() -> Result<()> {
     let mut timer_alert = false;
     let mut web_menu = false;
     let mut reset_menu = false;
+    let mut time_editor: Option<manual_time::Editor> = None;
     let mut reset_error = None;
     let mut zip_buffer = [0; 6];
     let zip = nvs
@@ -793,6 +799,22 @@ fn main() -> Result<()> {
                 } else if timer_menu {
                     timer_menu = !timer.tap(x, y);
                     redraw = true;
+                } else if let Some(editor) = time_editor.as_mut() {
+                    match editor.tap(x, y) {
+                        manual_time::Action::Back => {
+                            time_editor = None;
+                            redraw = true;
+                        }
+                        manual_time::Action::Save => {
+                            if editor.save() {
+                                time_editor = None;
+                                setup = None;
+                            }
+                            redraw = true;
+                        }
+                        manual_time::Action::Redraw => redraw = true,
+                        manual_time::Action::None => {}
+                    }
                 } else if reset_menu {
                     match factory::hit(x, y) {
                         Some(factory::Action::Cancel) => {
@@ -827,6 +849,10 @@ fn main() -> Result<()> {
                     }
                 } else if let Some(form) = setup.as_mut() {
                     match form.tap(x, y, configured) {
+                        Action::SetTime => {
+                            time_editor = Some(manual_time::Editor::new(local.as_ref()));
+                            redraw = true;
+                        }
                         Action::Redraw => redraw = true,
                         Action::Cancel => {
                             if replacing_wifi && wifi.is_started()? {
@@ -871,6 +897,9 @@ fn main() -> Result<()> {
                         }
                         Action::None => {}
                     }
+                } else if (228..310).contains(&x) && (3..27).contains(&y) {
+                    time_editor = Some(manual_time::Editor::new(local.as_ref()));
+                    redraw = true;
                 } else if (191..231).contains(&y) {
                     match CLOCK_BUTTONS
                         .iter()
@@ -918,6 +947,15 @@ fn main() -> Result<()> {
             redraw = true;
         }
         let online = link == reconnect::Link::Online;
+        let address = if online {
+            wifi.wifi()
+                .sta_netif()
+                .get_ip_info()
+                .ok()
+                .map(|info| info.ip)
+        } else {
+            None
+        };
         if online
             && sntp.is_none()
             && sntp_attempt
@@ -987,15 +1025,22 @@ fn main() -> Result<()> {
                         Err(error) => log::warn!("Local hostname discovery unavailable: {error}"),
                     }
                 }
-                match web::start(
-                    web_password.clone(),
-                    status.clone(),
-                    web_requests.clone(),
-                    reboot_requested.clone(),
-                    maintenance.clone(),
-                ) {
-                    Ok(server) => web_server = Some(server),
-                    Err(error) => log::warn!("Could not start web settings: {error}"),
+                if let Some(ip) = address {
+                    match web_tls::credentials(&mut nvs, &hostname, ip).and_then(|tls| {
+                        web::start(
+                            web_password.clone(),
+                            status.clone(),
+                            web_requests.clone(),
+                            reboot_requested.clone(),
+                            maintenance.clone(),
+                            tls,
+                            &hostname,
+                            ip,
+                        )
+                    }) {
+                        Ok(server) => web_server = Some(server),
+                        Err(error) => log::warn!("Could not start HTTPS settings: {error:#}"),
+                    }
                 }
             }
         } else if !configured && web_server.is_some() {
@@ -1135,6 +1180,7 @@ fn main() -> Result<()> {
         if web_server.is_some() {
             let mut snapshot = status.lock().unwrap();
             snapshot.hostname.clone_from(&hostname);
+            snapshot.address = address;
             snapshot.brightness = BRIGHTNESS[brightness as usize];
             snapshot.auto_light = light.enabled;
             snapshot.light_raw = light.raw;
@@ -1184,18 +1230,14 @@ fn main() -> Result<()> {
                 alarm.draw(&mut canvas);
             } else if timer_menu {
                 timer.draw(&mut canvas);
+            } else if let Some(editor) = &time_editor {
+                editor.draw(&mut canvas);
             } else if reset_menu {
                 draw_factory_reset(&mut canvas, reset_error);
             } else if web_menu {
-                let address = if online && web_server.is_some() {
-                    wifi.wifi()
-                        .sta_netif()
-                        .get_ip_info()
-                        .ok()
-                        .map(|info| info.ip.to_string())
-                } else {
-                    None
-                };
+                let address = address
+                    .filter(|_| web_server.is_some())
+                    .map(|ip| ip.to_string());
                 let password = web_password.lock().unwrap();
                 draw_web(
                     &mut canvas,

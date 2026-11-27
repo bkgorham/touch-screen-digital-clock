@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added manual offline time setup, HTTPS with per-device self-signed certificates, and HTTP redirection in `0.2.0-alpha.15`. Factory reset clears the certificate and key.
 - Moved the 12-/24-hour setting off the clock face and added a confirmed factory reset from the clock face in `0.2.0-alpha.14`.
 - Made Wi-Fi recovery retry association without restarting the station, allowed more time for DHCP, and avoided restarting when the hostname is unchanged in `0.2.0-alpha.13`.
 - Corrected swapped red and blue on the LCD and displayed the city and state for a valid weather ZIP code in `0.2.0-alpha.12`.

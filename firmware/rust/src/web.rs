@@ -1,4 +1,5 @@
 use std::{
+    net::Ipv4Addr,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, SyncSender},
@@ -20,6 +21,8 @@ use crate::identity::SharedPassword;
 #[derive(Default, Serialize)]
 pub(crate) struct Status {
     pub hostname: String,
+    #[serde(skip)]
+    pub address: Option<Ipv4Addr>,
     pub brightness: u32,
     pub auto_light: bool,
     pub light_raw: Option<u16>,
@@ -84,15 +87,26 @@ pub(crate) enum Command {
 pub(crate) type Request = (Command, SyncSender<Result<(), &'static str>>);
 pub(crate) type SharedStatus = Arc<Mutex<Status>>;
 
+pub(crate) struct Servers {
+    _secure: EspHttpServer<'static>,
+    _redirect: EspHttpServer<'static>,
+}
+
 pub(crate) fn start(
     password: SharedPassword,
     status: SharedStatus,
     commands: SyncSender<Request>,
     reboot: Arc<AtomicBool>,
     maintenance: Arc<Mutex<()>>,
-) -> Result<EspHttpServer<'static>> {
+    tls: &'static crate::web_tls::Credentials,
+    hostname: &str,
+    ip: Ipv4Addr,
+) -> Result<Servers> {
     let mut server = EspHttpServer::new(&Configuration {
-        stack_size: 8192,
+        stack_size: 10240,
+        max_open_sockets: 2,
+        server_certificate: Some(tls.certificate()),
+        private_key: Some(tls.private_key()),
         ..Default::default()
     })?;
     server.fn_handler("/", Method::Get, |request| -> Result<()> {
@@ -116,6 +130,7 @@ pub(crate) fn start(
         response.write_all(after.as_bytes())?;
         Ok(())
     })?;
+    let redirect_status = status.clone();
     let read_password = password.clone();
     server.fn_handler("/api/status", Method::Get, move |request| -> Result<()> {
         if !authorized(request.header("X-Clock-Code"), &read_password) {
@@ -248,6 +263,44 @@ pub(crate) fn start(
             Ok(())
         },
     )?;
+    let redirect = start_redirect(hostname, ip, redirect_status)?;
+    Ok(Servers {
+        _secure: server,
+        _redirect: redirect,
+    })
+}
+
+fn start_redirect(
+    hostname: &str,
+    initial_ip: Ipv4Addr,
+    status: SharedStatus,
+) -> Result<EspHttpServer<'static>> {
+    let mut server = EspHttpServer::new(&Configuration {
+        ctrl_port: 32769,
+        stack_size: 4096,
+        max_open_sockets: 2,
+        max_uri_handlers: 2,
+        uri_match_wildcard: true,
+        ..Default::default()
+    })?;
+    let hostname = format!("{hostname}.local");
+    for method in [Method::Get, Method::Head] {
+        let hostname = hostname.clone();
+        let status = status.clone();
+        server.fn_handler("/*", method, move |request| -> Result<()> {
+            let host = request.header("Host").unwrap_or_default();
+            let ip = status.lock().unwrap().address.unwrap_or(initial_ip);
+            let location = crate::web_tls::redirect_location(host, &hostname, ip);
+            request
+                .into_response(
+                    307,
+                    Some("Temporary Redirect"),
+                    &[("Location", &location), ("Cache-Control", "no-store")],
+                )?
+                .write_all(b"")?;
+            Ok(())
+        })?;
+    }
     Ok(server)
 }
 
