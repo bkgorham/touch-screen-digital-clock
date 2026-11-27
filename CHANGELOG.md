@@ -2,13 +2,14 @@
 
 ## Unreleased
 
+- Added the local settings website, outdoor temperature by US ZIP code, and a countdown timer in `0.2.0-alpha.5`.
 - Added first-run touchscreen calibration with four targets, saved per board, and recalibration by holding touch during reset in `0.2.0-alpha.4`.
 - Updated touch sampling and matched the horizontal touch axis to the corrected LCD orientation in `0.2.0-alpha.3`.
 - Updated the Rust preview to `0.2.0-alpha.2` and removed the LCD reflection in landscape mode.
 - Added Rust preview `0.2.0-alpha.1` for the original ILI9341/XPT2046 board.
 - Added first-boot Wi-Fi entry on the touchscreen, retry and recovery for saved networks, and a confirmed option to forget Wi-Fi.
 - Added Rust touchscreen controls for brightness, 12/24-hour time, and the daily alarm with optional speaker output.
-- Added separate Rust user and technical guides. Verified the ESP32 release build, flash image size, and Wi-Fi form input on the host. Web controls, OTA, and physical board validation remain pending.
+- Added separate Rust user and technical guides. Verified the ESP32 release build, flash image size, and Wi-Fi form input on the host. OTA and physical board validation remain pending.
 - Consolidated the guides and added macOS prerequisites for a first build and USB flash.
 - Documented USB flashing with the prebuilt Rust factory image and manual bootloader recovery.
 

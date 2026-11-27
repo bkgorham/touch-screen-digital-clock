@@ -1,11 +1,15 @@
 mod alarm;
 mod calibration;
 mod setup;
+mod timer;
+mod weather;
+mod web;
 
 use std::{
     convert::Infallible,
     ffi::CString,
     mem::MaybeUninit,
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -44,6 +48,9 @@ use mipidsi::{
 use alarm::Alarm;
 use calibration::{Calibration, Coordinates, TARGETS};
 use setup::{key, label, Action, Setup};
+use timer::Timer;
+use weather::Weather;
+use web::{Command, Status};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
@@ -55,6 +62,15 @@ const PALETTE: [Rgb565; 4] = [BACKGROUND, FOREGROUND, ACCENT, KEY];
 const PIXELS_PER_BYTE: usize = 4;
 const WIFI_KEY: &str = "station";
 const BRIGHTNESS: [u32; 3] = [15, 65, 100];
+const ZIP_KEY: &str = "weather-zip";
+const CLOCK_BUTTONS: [(i32, u32); 6] = [
+    (10, 49),
+    (61, 43),
+    (106, 49),
+    (157, 50),
+    (209, 50),
+    (261, 49),
+];
 
 struct Canvas {
     pixels: Vec<u8>,
@@ -328,8 +344,9 @@ fn draw_clock(
     canvas: &mut Canvas,
     local: Option<&libc::tm>,
     twelve_hour: bool,
+    temperature: Option<i32>,
     wifi_connected: bool,
-    ringing: bool,
+    alert: Option<&str>,
 ) {
     canvas.reset(BACKGROUND);
     let mut digits = String::from("--:--");
@@ -375,25 +392,64 @@ fn draw_clock(
     .draw(canvas)
     .unwrap();
     canvas.scale = 1;
-    if !wifi_connected {
+    if let Some(temperature) = temperature {
+        label(
+            canvas,
+            160,
+            177,
+            &format!("Outside {temperature} F"),
+            FOREGROUND,
+            true,
+        );
+    } else if !wifi_connected {
         label(canvas, 160, 177, "Wi-Fi disconnected", FOREGROUND, false);
     }
-    if ringing {
-        key(canvas, 10, 191, 300, 40, "Alarm  |  Tap to stop", ACCENT);
+    if let Some(alert) = alert {
+        key(canvas, 10, 191, 300, 40, alert, ACCENT);
         return;
     }
-    key(canvas, 10, 191, 84, 40, "Light", KEY);
-    key(
-        canvas,
-        96,
-        191,
-        57,
-        40,
-        if twelve_hour { "24h" } else { "12h" },
-        KEY,
-    );
-    key(canvas, 155, 191, 76, 40, "Alarm", KEY);
-    key(canvas, 233, 191, 77, 40, "Wi-Fi", KEY);
+    let format = if twelve_hour { "24h" } else { "12h" };
+    for ((x, width), name) in CLOCK_BUTTONS
+        .into_iter()
+        .zip(["Light", format, "Alarm", "Timer", "Wi-Fi", "Web"])
+    {
+        key(canvas, x, 191, width, 40, name, KEY);
+    }
+}
+
+fn draw_web(canvas: &mut Canvas, address: Option<&str>, code: Option<&str>) {
+    canvas.reset(BACKGROUND);
+    label(canvas, 160, 35, "Web settings", ACCENT, true);
+    if let Some((address, code)) = address.zip(code) {
+        label(
+            canvas,
+            160,
+            75,
+            "Open this address on the same Wi-Fi",
+            FOREGROUND,
+            false,
+        );
+        label(
+            canvas,
+            160,
+            101,
+            &format!("http://{address}/"),
+            FOREGROUND,
+            true,
+        );
+        label(canvas, 160, 133, "Access code", FOREGROUND, false);
+        label(canvas, 160, 155, code, ACCENT, true);
+    } else {
+        label(
+            canvas,
+            160,
+            110,
+            "Connect Wi-Fi to open settings",
+            FOREGROUND,
+            true,
+        );
+    }
+    key(canvas, 10, 191, 300, 40, "Back", KEY);
 }
 
 fn main() -> Result<()> {
@@ -453,6 +509,21 @@ fn main() -> Result<()> {
     let mut speaker = LedcDriver::new(peripherals.ledc.channel2, audio_timer, pins.gpio26)?;
     let mut alarm = Alarm::load(&nvs)?;
     let mut alarm_menu = false;
+    let mut timer = Timer::default();
+    let mut timer_menu = false;
+    let mut timer_alert = false;
+    let mut web_menu = false;
+    let mut zip_buffer = [0; 6];
+    let zip = nvs
+        .get_str(ZIP_KEY, &mut zip_buffer)?
+        .filter(|zip| weather::valid_zip(zip))
+        .unwrap_or_default();
+    let mut weather = Weather::new(zip.to_owned());
+    let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
+    let status = Arc::new(Mutex::new(Status::default()));
+    let mut web_server = None;
+    let mut web_code = None;
+    let mut web_retry = None;
     let mut brightness = nvs
         .get_u8("brightness")?
         .filter(|&index| index < 3)
@@ -509,7 +580,15 @@ fn main() -> Result<()> {
     let mut last_reconnect = Instant::now();
     loop {
         let local = local_time();
+        if timer.expired() {
+            timer_alert = true;
+            alarm.ring();
+            redraw = true;
+        }
         redraw |= alarm.tick(local.as_ref(), &nvs, &mut speaker)?;
+        if !alarm.ringing() {
+            timer_alert = false;
+        }
         let point = read_touch(&mut touch)?.map(|raw| {
             let (x, y) = calibration.map(raw);
             (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1))
@@ -522,6 +601,14 @@ fn main() -> Result<()> {
                 } else if alarm_menu {
                     alarm_menu = !alarm.tap(x, y, &nvs)?;
                     redraw = true;
+                } else if timer_menu {
+                    timer_menu = !timer.tap(x, y);
+                    redraw = true;
+                } else if web_menu {
+                    if (191..231).contains(&y) {
+                        web_menu = false;
+                        redraw = true;
+                    }
                 } else if let Some(form) = setup.as_mut() {
                     match form.tap(x, y, configured) {
                         Action::Redraw => redraw = true,
@@ -572,28 +659,29 @@ fn main() -> Result<()> {
                         Action::None => {}
                     }
                 } else if (191..231).contains(&y) {
-                    match x {
-                        10..=93 => {
+                    match CLOCK_BUTTONS
+                        .iter()
+                        .position(|&(left, width)| (left..left + width as i32).contains(&x))
+                    {
+                        Some(0) => {
                             brightness = (brightness + 1) % 3;
                             set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
                             nvs.set_u8("brightness", brightness)?;
                         }
-                        96..=152 => {
+                        Some(1) => {
                             twelve_hour = !twelve_hour;
                             nvs.set_u8("12h", u8::from(twelve_hour))?;
-                            redraw = true;
                         }
-                        155..=230 => {
-                            alarm_menu = true;
-                            redraw = true;
-                        }
-                        233..=309 => {
+                        Some(2) => alarm_menu = true,
+                        Some(3) => timer_menu = true,
+                        Some(4) => {
                             setup = Some(Setup::default());
                             replacing_wifi = false;
-                            redraw = true;
                         }
+                        Some(5) => web_menu = true,
                         _ => {}
                     }
+                    redraw = true;
                 }
             }
         }
@@ -620,15 +708,148 @@ fn main() -> Result<()> {
                 }
             }
         }
+        weather.tick(configured && online && local.is_some());
+        if configured && online {
+            if web_server.is_none()
+                && web_retry.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(10))
+            {
+                web_retry = Some(Instant::now());
+                let code = web_code.get_or_insert_with(web::new_code);
+                match web::start(code, status.clone(), web_requests.clone()) {
+                    Ok(server) => web_server = Some(server),
+                    Err(error) => log::warn!("Could not start web settings: {error}"),
+                }
+            }
+        } else if web_server.is_some() {
+            web_server = None;
+            web_retry = None;
+        }
+
+        let mut response = None;
+        if let Ok((command, reply)) = requests.try_recv() {
+            let update = || -> Result<(), &'static str> {
+                match command {
+                    Command::Display {
+                        brightness: percent,
+                        twelve_hour: format,
+                    } => {
+                        let index = BRIGHTNESS
+                            .iter()
+                            .position(|value| *value == percent)
+                            .ok_or("Brightness must be 15, 65, or 100.")?
+                            as u8;
+                        nvs.set_u8("brightness", index)
+                            .map_err(|_| "Could not save brightness.")?;
+                        nvs.set_u8("12h", u8::from(format))
+                            .map_err(|_| "Could not save time format.")?;
+                        brightness = index;
+                        twelve_hour = format;
+                        set_backlight(&mut backlight, percent)
+                            .map_err(|_| "Could not change backlight.")?;
+                    }
+                    Command::Alarm {
+                        minute,
+                        enabled,
+                        sound,
+                    } => {
+                        if minute >= 1440 {
+                            return Err("Select a valid alarm time.");
+                        }
+                        alarm
+                            .configure(&nvs, minute, enabled, sound)
+                            .map_err(|_| "Could not save alarm.")?;
+                    }
+                    Command::TestAlarm => {
+                        timer_alert = false;
+                        alarm.ring();
+                    }
+                    Command::Dismiss => alarm
+                        .dismiss(&mut speaker)
+                        .map_err(|_| "Could not stop alert.")?,
+                    Command::Weather { zip } => {
+                        if !weather::valid_zip(&zip) {
+                            return Err("Enter a five-digit US ZIP code or clear the field.");
+                        }
+                        nvs.set_str(ZIP_KEY, &zip)
+                            .map_err(|_| "Could not save ZIP code.")?;
+                        if weather.zip != zip {
+                            weather.set_zip(zip);
+                        }
+                    }
+                    Command::TimerStart { seconds } => {
+                        if !timer.start(seconds) {
+                            return Err("Enter a duration from 1 second to 99 minutes 59 seconds.");
+                        }
+                    }
+                    Command::TimerPauseResume => {
+                        if timer.state().0 == "Ready" {
+                            return Err("Start a timer first.");
+                        }
+                        timer.pause_or_resume();
+                    }
+                    Command::TimerCancel => timer.cancel(),
+                }
+                Ok(())
+            };
+            response = Some((reply, update()));
+            redraw = true;
+        }
+        if web_server.is_some() {
+            let mut snapshot = status.lock().unwrap();
+            snapshot.brightness = BRIGHTNESS[brightness as usize];
+            snapshot.twelve_hour = twelve_hour;
+            snapshot.alarm = alarm.settings();
+            snapshot.zip.clone_from(&weather.zip);
+            snapshot.temperature = weather.temperature;
+            snapshot.weather = weather.status;
+            snapshot.timer = timer.state();
+            snapshot.timer_done = timer_alert && alarm.ringing();
+        }
+        if let Some((reply, outcome)) = response {
+            let _ = reply.send(outcome);
+        }
+
         if redraw || (setup.is_none() && last_frame.elapsed() >= Duration::from_secs(1)) {
             if alarm.ringing() {
-                draw_clock(&mut canvas, local.as_ref(), twelve_hour, online, true);
+                let text = if timer_alert {
+                    "Timer done  |  Tap to stop"
+                } else {
+                    "Alarm  |  Tap to stop"
+                };
+                draw_clock(
+                    &mut canvas,
+                    local.as_ref(),
+                    twelve_hour,
+                    weather.temperature,
+                    online,
+                    Some(text),
+                );
             } else if alarm_menu {
                 alarm.draw(&mut canvas);
+            } else if timer_menu {
+                timer.draw(&mut canvas);
+            } else if web_menu {
+                let address = if web_server.is_some() {
+                    wifi.wifi()
+                        .sta_netif()
+                        .get_ip_info()
+                        .ok()
+                        .map(|info| info.ip.to_string())
+                } else {
+                    None
+                };
+                draw_web(&mut canvas, address.as_deref(), web_code.as_deref());
             } else if let Some(form) = &setup {
                 form.draw(&mut canvas, configured);
             } else {
-                draw_clock(&mut canvas, local.as_ref(), twelve_hour, online, false);
+                draw_clock(
+                    &mut canvas,
+                    local.as_ref(),
+                    twelve_hour,
+                    weather.temperature,
+                    online,
+                    None,
+                );
             }
             present(&canvas)?;
             last_frame = Instant::now();

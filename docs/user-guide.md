@@ -4,7 +4,7 @@ This guide applies to the clock firmware preview on the `rust-port` branch.
 
 ## Flash the prebuilt Rust image on macOS
 
-These steps install Rust preview `0.2.0-alpha.4` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.4-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
+These steps install Rust preview `0.2.0-alpha.5` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
 
 1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
 2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
@@ -15,7 +15,7 @@ These steps install Rust preview `0.2.0-alpha.4` on the original micro-USB ESP32
    "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
      -m esptool --chip esp32 --port "$PORT" \
      write-flash 0x0 \
-     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.4-factory.bin"
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin"
    ```
 
 3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
@@ -49,4 +49,20 @@ The keyboard accepts printable ASCII. It supports open networks and compatible W
 - Tap **Alarm** to edit the alarm time, enable the daily alarm, enable the optional speaker, or test the alarm. The alarm starts at 07:00 with the alarm and speaker disabled.
 - Tap anywhere while the alarm banner is visible to stop it. The alert also stops after 30 seconds. For speaker installation, see the [speaker wiring](technical-reference.md#speaker).
 
-This preview puts the controls on the clock and uses USB for firmware updates. A cold restart requires another network time sync.
+## Open the settings website
+
+After connecting the clock to Wi-Fi, tap **Web** on the clock. On a phone or computer on the same network, open the HTTP address shown and enter the access code from the display. The code changes when the clock restarts. The site uses local HTTP, so use it on a trusted network.
+
+The site lets you change brightness and the time format, set and test the alarm, configure outdoor temperature, and control the countdown timer. Use the clock screen for Wi-Fi credentials.
+
+## Show outdoor temperature
+
+Open **Outdoor temperature** in the settings website, enter a five-digit US ZIP code, and select **Save location**. The temperature appears in °F on the clock and the website after the first successful update. Clear the ZIP field and save to turn the reading off. The weather comes from [Open-Meteo](https://open-meteo.com/).
+
+## Use the countdown timer
+
+Tap **Timer** on the clock or open **Countdown timer** on the website. Set a duration from 1 second to 99 minutes 59 seconds, then select **Start**. You can pause, resume, or cancel it from either place. The clock keeps counting when you return to the clock face or close the website.
+
+When the countdown ends, the clock displays **Timer done**. If the speaker is enabled, the clock also plays the alert tone. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+
+Firmware updates use USB. A cold restart requires another network time sync.

@@ -32,6 +32,30 @@ impl Alarm {
         })
     }
 
+    pub(crate) fn settings(&self) -> (u16, bool, bool) {
+        (self.minute, self.enabled, self.sound)
+    }
+
+    pub(crate) fn configure(
+        &mut self,
+        nvs: &EspDefaultNvs,
+        minute: u16,
+        enabled: bool,
+        sound: bool,
+    ) -> Result<()> {
+        nvs.set_u16("alarm-minute", minute)?;
+        nvs.set_u8("alarm-enabled", u8::from(enabled))?;
+        nvs.set_u8("alarm-sound", u8::from(sound))?;
+        self.minute = minute;
+        self.enabled = enabled;
+        self.sound = sound;
+        Ok(())
+    }
+
+    pub(crate) fn ring(&mut self) {
+        self.started = Some(Instant::now());
+    }
+
     pub(crate) fn draw(&self, canvas: &mut Canvas) {
         canvas.reset(BACKGROUND);
         label(canvas, 160, 30, "Daily alarm", ACCENT, true);
@@ -108,7 +132,7 @@ impl Alarm {
         } else if (191..231).contains(&y) {
             match x {
                 10..=155 => return Ok(true),
-                164..=309 => self.started = Some(Instant::now()),
+                164..=309 => self.ring(),
                 _ => {}
             }
         }

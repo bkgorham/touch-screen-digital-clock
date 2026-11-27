@@ -28,7 +28,13 @@ Wi-Fi operates in station mode. The first-boot screen collects the SSID and pass
 
 The clock starts SNTP after the network interface comes up. Time is formatted using ESP-IDF's POSIX timezone rules. The build defaults to US Eastern time with daylight saving. Set the `CLOCK_TZ` environment variable at build time to select another POSIX rule, such as `UTC0`. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The touchscreen settings provide the alarm and display controls for this preview. Web controls and OTA are pending, along with alternate LCD profiles.
+The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. OTA and alternate LCD profiles are pending.
+
+The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock.
+
+With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
+
+The countdown uses a monotonic deadline, so network time changes do not change its duration. Pause stores the remaining duration and resume creates a fresh deadline. Countdown state is held in memory. Completion uses the existing alert tone and a separate timer banner.
 
 ## Build and flash from source
 
@@ -116,5 +122,9 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
 6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
+
+7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Check that the clock reflects the changes.
+8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
+9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

@@ -1412,16 +1412,19 @@ dependencies = [
 
 [[package]]
 name = "touch-screen-digital-clock"
-version = "0.2.0-alpha.4"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "embedded-graphics",
  "embedded-hal 1.0.0",
+ "embedded-svc",
  "embuild",
  "esp-idf-svc",
  "libc",
  "log",
  "mipidsi",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

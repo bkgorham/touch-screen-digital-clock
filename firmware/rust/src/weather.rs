@@ -1,0 +1,196 @@
+use std::{
+    sync::mpsc::{self, Receiver, SyncSender},
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{anyhow, ensure, Result};
+use esp_idf_svc::{
+    http::client::{Configuration, EspHttpConnection, FollowRedirectsPolicy},
+    sys::esp_crt_bundle_attach,
+};
+use serde_json::Value;
+
+pub(crate) fn valid_zip(zip: &str) -> bool {
+    zip.is_empty() || (zip.len() == 5 && zip.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+pub(crate) struct Weather {
+    pub(crate) zip: String,
+    pub(crate) temperature: Option<i32>,
+    pub(crate) status: &'static str,
+    attempted: Option<Instant>,
+    measured: Option<Instant>,
+    worker: Option<(SyncSender<String>, Receiver<WeatherResult>)>,
+    pending: bool,
+}
+
+type WeatherResult = (String, Result<i32>);
+
+impl Weather {
+    pub(crate) fn new(zip: String) -> Self {
+        let mut weather = Self {
+            zip: String::new(),
+            temperature: None,
+            status: "",
+            attempted: None,
+            measured: None,
+            worker: None,
+            pending: false,
+        };
+        weather.set_zip(zip);
+        weather
+    }
+
+    pub(crate) fn set_zip(&mut self, zip: String) {
+        self.zip = zip;
+        self.temperature = None;
+        self.attempted = None;
+        self.measured = None;
+        self.status = if self.zip.is_empty() {
+            "Set a US ZIP code in Settings"
+        } else {
+            "Waiting for weather"
+        };
+    }
+
+    pub(crate) fn tick(&mut self, ready: bool) {
+        if let Some((_, results)) = &self.worker {
+            match results.try_recv() {
+                Ok((zip, result)) => {
+                    self.pending = false;
+                    if zip == self.zip {
+                        match result {
+                            Ok(temperature) => {
+                                self.temperature = Some(temperature);
+                                self.measured = Some(Instant::now());
+                                self.status = "Updated";
+                            }
+                            Err(error) => {
+                                log::warn!("Weather update: {error}");
+                                self.status = "Weather unavailable";
+                            }
+                        }
+                    } else {
+                        self.attempted = None;
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.worker = None;
+                    self.pending = false;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        if self
+            .measured
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(1800))
+        {
+            self.temperature = None;
+            self.measured = None;
+            self.status = "Weather unavailable";
+        }
+
+        if !ready || self.zip.is_empty() || self.pending {
+            return;
+        }
+        let interval = if self.status == "Updated" { 900 } else { 300 };
+        if self
+            .attempted
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(interval))
+        {
+            return;
+        }
+        self.attempted = Some(Instant::now());
+        if self.worker.is_none() {
+            match spawn_worker() {
+                Ok(worker) => self.worker = Some(worker),
+                Err(error) => {
+                    log::warn!("Could not start weather worker: {error}");
+                    self.status = "Weather unavailable";
+                    return;
+                }
+            }
+        }
+        if let Some((requests, _)) = &self.worker {
+            self.pending = requests.try_send(self.zip.clone()).is_ok();
+        }
+    }
+}
+
+fn spawn_worker() -> std::io::Result<(SyncSender<String>, Receiver<WeatherResult>)> {
+    let (requests, jobs) = mpsc::sync_channel::<String>(1);
+    let (output, results) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("weather".into())
+        .stack_size(12 * 1024)
+        .spawn(move || {
+            let mut coordinates = None;
+            while let Ok(zip) = jobs.recv() {
+                let result = fetch_weather(&zip, &mut coordinates);
+                if output.send((zip, result)).is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok((requests, results))
+}
+
+fn fetch_weather(zip: &str, coordinates: &mut Option<(String, f64, f64)>) -> Result<i32> {
+    if !coordinates
+        .as_ref()
+        .is_some_and(|(cached, _, _)| cached == zip)
+    {
+        let response = get_json(&format!("https://api.zippopotam.us/us/{zip}"))?;
+        let place = &response["places"][0];
+        let coordinate = |field: &str, limit: f64| -> Result<f64> {
+            let value: f64 = place[field]
+                .as_str()
+                .ok_or_else(|| anyhow!("ZIP lookup missing coordinates"))?
+                .parse()?;
+            ensure!(
+                value.is_finite() && value.abs() <= limit,
+                "invalid ZIP coordinates"
+            );
+            Ok(value)
+        };
+        *coordinates = Some((
+            zip.to_owned(),
+            coordinate("latitude", 90.0)?,
+            coordinate("longitude", 180.0)?,
+        ));
+    }
+    let (_, lat, lon) = coordinates.as_ref().unwrap();
+    let response = get_json(&format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m&temperature_unit=fahrenheit"
+    ))?;
+    let value = response["current"]["temperature_2m"]
+        .as_f64()
+        .filter(|value| (-99.0..=200.0).contains(value))
+        .ok_or_else(|| anyhow!("invalid outdoor temperature"))?;
+    Ok(value.round() as i32)
+}
+
+fn get_json(url: &str) -> Result<Value> {
+    use embedded_svc::http::client::Client;
+    let mut client = Client::wrap(EspHttpConnection::new(&Configuration {
+        timeout: Some(Duration::from_secs(5)),
+        follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
+        crt_bundle_attach: Some(esp_crt_bundle_attach),
+        ..Default::default()
+    })?);
+    let mut response = client.get(url)?.submit()?;
+    ensure!(response.status() == 200, "HTTP {}", response.status());
+    let mut body = Vec::new();
+    let mut buffer = [0; 512];
+    loop {
+        let count = response.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        ensure!(body.len() + count <= 4096, "weather response too large");
+        body.extend_from_slice(&buffer[..count]);
+    }
+    Ok(serde_json::from_slice(&body)?)
+}
