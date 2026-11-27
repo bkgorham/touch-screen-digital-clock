@@ -76,24 +76,30 @@ In a new Terminal session, source `"$HOME/.cargo/env"` and `"$HOME/export-esp.sh
 
 ### 3. Clone and compile the firmware
 
-Authenticate to GitHub with an account that has access to the repository. Clone into a path without spaces because the ESP-IDF build requires a space-free output path. If you already cloned the project, switch to `rust-port` and open its `firmware/rust` directory.
+Authenticate to GitHub with an account that has access to the repository. For a new checkout, run the commands below. If you already cloned the project, switch to `rust-port` and open its `firmware/rust` directory.
 
 ```sh
 mkdir -p "$HOME/Developer"
 cd "$HOME/Developer"
 git clone --branch rust-port https://github.com/bkgorham/touch-screen-digital-clock.git
 cd touch-screen-digital-clock/firmware/rust
+```
+
+From `firmware/rust`, set a build output path without spaces **before** running Cargo. This also works from a checkout whose name contains spaces, such as `Touch Screen Digital Clock`.
+
+```sh
+export CARGO_TARGET_DIR=/tmp/touch-clock-build
 cargo build --release --locked
 ```
 
-The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. For an existing checkout under a path with spaces, run `export CARGO_TARGET_DIR=/tmp/touch-clock-build` before building. If your ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces`.
+The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
 
 ### 4. Flash over USB and verify boot
 
-Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` and run:
+Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
 ```sh
-build_dir="${CARGO_TARGET_DIR:-target}/xtensa-esp32-espidf/release"
+build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
 espflash flash --monitor --flash-size 4mb \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
