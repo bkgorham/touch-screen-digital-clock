@@ -21,6 +21,15 @@
 <label><input id="twelve" type="checkbox"> 12-hour time</label>
 <button>Save display</button>
 </form>
+<form id="digitColors">
+<h2>Clock digit colors</h2>
+<label>Hour tens <input id="hourTens" type="color"></label>
+<label>Hour ones <input id="hourOnes" type="color"></label>
+<label>Minute tens <input id="minuteTens" type="color"></label>
+<label>Minute ones <input id="minuteOnes" type="color"></label>
+<button>Save colors</button>
+<button type="button" id="matchColors">Use hour tens color for all</button>
+</form>
 <form id="alarm">
 <h2>Daily alarm</h2>
 <label>Alarm time <input id="alarmTime" type="time" required></label>
@@ -54,6 +63,7 @@ const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
 let version = 0;
+const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
 function lock(message = '') {
@@ -85,6 +95,9 @@ async function refresh(all = false) {
   if (all) {
     $('brightness').value = state.brightness;
     $('twelve').checked = state.twelve_hour;
+    digitInputs.forEach((id, index) => {
+      $(id).value = '#' + state.digit_colors[index].toString(16).padStart(6, '0');
+    });
     $('alarmTime').value = time(state.alarm[0]);
     $('enabled').checked = state.alarm[1];
     $('sound').checked = state.alarm[2];
@@ -129,6 +142,13 @@ $('unlock').onsubmit = event => {
   });
 };
 submit('display', () => ({action:'display', brightness:+$('brightness').value, twelve_hour:$('twelve').checked}));
+submit('digitColors', () => ({
+  action: 'digit_colors',
+  colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16))
+}));
+$('matchColors').onclick = () => {
+  for (const id of digitInputs) $(id).value = $('hourTens').value;
+};
 submit('alarm', () => {
   const [hour, minute] = $('alarmTime').value.split(':').map(Number);
   return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked};

@@ -21,7 +21,7 @@ use embedded_graphics::{
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle},
-    text::{Alignment, Text},
+    text::Text,
 };
 use embedded_hal::spi::SpiDevice;
 use esp_idf_svc::{
@@ -58,8 +58,12 @@ const BACKGROUND: Rgb565 = Rgb565::new(1, 5, 4);
 const FOREGROUND: Rgb565 = Rgb565::new(29, 61, 30);
 const ACCENT: Rgb565 = Rgb565::new(11, 55, 24);
 const KEY: Rgb565 = Rgb565::new(5, 13, 9);
-const PALETTE: [Rgb565; 4] = [BACKGROUND, FOREGROUND, ACCENT, KEY];
-const PIXELS_PER_BYTE: usize = 4;
+const PALETTE: [Rgb565; 8] = [
+    BACKGROUND, FOREGROUND, ACCENT, KEY, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND,
+];
+const PIXELS_PER_BYTE: usize = 2;
+const DIGIT_COLORS_KEY: &str = "digit-colors";
+const DEFAULT_DIGIT_COLORS: [u32; 4] = [0xedf6f4; 4];
 const WIFI_KEY: &str = "station";
 const BRIGHTNESS: [u32; 3] = [15, 65, 100];
 const ZIP_KEY: &str = "weather-zip";
@@ -74,26 +78,64 @@ const CLOCK_BUTTONS: [(i32, u32); 6] = [
 
 struct Canvas {
     pixels: Vec<u8>,
+    palette: [Rgb565; 8],
     scale: i32,
 }
 
 impl Canvas {
     fn reset(&mut self, color: Rgb565) {
-        self.pixels.fill(color_index(color) * 0x55);
+        let index = self.color_index(color);
+        self.pixels.fill(index * 0x11);
     }
 
     fn colors(&self) -> impl Iterator<Item = Rgb565> + '_ {
         self.pixels.iter().flat_map(|&byte| {
-            (0..PIXELS_PER_BYTE).map(move |pixel| PALETTE[((byte >> (pixel * 2)) & 3) as usize])
+            [
+                self.palette[(byte & 0x0f) as usize],
+                self.palette[(byte >> 4) as usize],
+            ]
         })
+    }
+
+    fn color_index(&self, color: Rgb565) -> u8 {
+        self.palette
+            .iter()
+            .position(|&entry| entry == color)
+            .unwrap_or(0) as u8
+    }
+
+    fn set_digit_colors(&mut self, colors: [u32; 4]) {
+        for (entry, color) in self.palette[4..].iter_mut().zip(colors) {
+            *entry = Rgb565::new(
+                ((color >> 19) & 31) as u8,
+                ((color >> 10) & 63) as u8,
+                ((color >> 3) & 31) as u8,
+            );
+        }
     }
 }
 
-fn color_index(color: Rgb565) -> u8 {
-    PALETTE
-        .iter()
-        .position(|&entry| entry == color)
-        .unwrap_or(0) as u8
+fn load_digit_colors(nvs: &EspDefaultNvs) -> Result<[u32; 4]> {
+    let mut buffer = [0; 12];
+    let Some(data) = nvs.get_blob(DIGIT_COLORS_KEY, &mut buffer)? else {
+        return Ok(DEFAULT_DIGIT_COLORS);
+    };
+    if data.len() != 12 {
+        return Ok(DEFAULT_DIGIT_COLORS);
+    }
+    Ok(std::array::from_fn(|index| {
+        let offset = index * 3;
+        u32::from_be_bytes([0, data[offset], data[offset + 1], data[offset + 2]])
+    }))
+}
+
+fn store_digit_colors(nvs: &mut EspDefaultNvs, colors: [u32; 4]) -> Result<()> {
+    let mut buffer = [0; 12];
+    for (destination, color) in buffer.chunks_exact_mut(3).zip(colors) {
+        destination.copy_from_slice(&color.to_be_bytes()[1..]);
+    }
+    nvs.set_blob(DIGIT_COLORS_KEY, &buffer)?;
+    Ok(())
 }
 
 impl OriginDimensions for Canvas {
@@ -117,13 +159,13 @@ impl DrawTarget for Canvas {
             }
             let x = (point.x * self.scale) as usize;
             let y = (point.y * self.scale) as usize;
-            let color = color_index(color);
+            let color = self.color_index(color);
             for row in y..y + self.scale as usize {
                 for col in x..x + self.scale as usize {
                     let index = row * WIDTH as usize + col;
-                    let shift = (index % PIXELS_PER_BYTE) * 2;
+                    let shift = (index % PIXELS_PER_BYTE) * 4;
                     let byte = &mut self.pixels[index / PIXELS_PER_BYTE];
-                    *byte = (*byte & !(3 << shift)) | (color << shift);
+                    *byte = (*byte & !(0x0f << shift)) | (color << shift);
                 }
             }
         }
@@ -383,14 +425,25 @@ fn draw_clock(
         label(canvas, 160, 36, "Waiting for network time", ACCENT, true);
     }
     canvas.scale = 5;
-    Text::with_alignment(
-        &digits,
-        Point::new(32, 25),
-        MonoTextStyle::new(&FONT_10X20, FOREGROUND),
-        Alignment::Center,
-    )
-    .draw(canvas)
-    .unwrap();
+    let cell_width = (FONT_10X20.character_size.width + FONT_10X20.character_spacing) as i32;
+    let left = (canvas.size().width as i32 - 5 * cell_width) / 2;
+    let colors = [
+        canvas.palette[4],
+        canvas.palette[5],
+        FOREGROUND,
+        canvas.palette[6],
+        canvas.palette[7],
+    ];
+    for (index, (digit, color)) in digits.chars().zip(colors).enumerate() {
+        let mut character = [0; 4];
+        Text::new(
+            digit.encode_utf8(&mut character),
+            Point::new(left + index as i32 * cell_width, 25),
+            MonoTextStyle::new(&FONT_10X20, color),
+        )
+        .draw(canvas)
+        .unwrap();
+    }
     canvas.scale = 1;
     if let Some(temperature) = temperature {
         label(
@@ -531,10 +584,13 @@ fn main() -> Result<()> {
     let mut twelve_hour = nvs.get_u8("12h")?.unwrap_or(1) != 0;
     set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
 
+    let mut digit_colors = load_digit_colors(&nvs)?;
     let mut canvas = Canvas {
+        palette: PALETTE,
         pixels: vec![0; (WIDTH * HEIGHT) as usize / PIXELS_PER_BYTE],
         scale: 1,
     };
+    canvas.set_digit_colors(digit_colors);
     let mut present = |canvas: &Canvas| {
         display
             .fill_contiguous(&canvas.bounding_box(), canvas.colors())
@@ -747,6 +803,15 @@ fn main() -> Result<()> {
                         set_backlight(&mut backlight, percent)
                             .map_err(|_| "Could not change backlight.")?;
                     }
+                    Command::DigitColors { colors } => {
+                        if colors.iter().any(|&color| color > 0xff_ffff) {
+                            return Err("Select four valid RGB colors.");
+                        }
+                        store_digit_colors(&mut nvs, colors)
+                            .map_err(|_| "Could not save digit colors.")?;
+                        digit_colors = colors;
+                        canvas.set_digit_colors(colors);
+                    }
                     Command::Alarm {
                         minute,
                         enabled,
@@ -798,6 +863,7 @@ fn main() -> Result<()> {
             let mut snapshot = status.lock().unwrap();
             snapshot.brightness = BRIGHTNESS[brightness as usize];
             snapshot.twelve_hour = twelve_hour;
+            snapshot.digit_colors = digit_colors;
             snapshot.alarm = alarm.settings();
             snapshot.zip.clone_from(&weather.zip);
             snapshot.temperature = weather.temperature;

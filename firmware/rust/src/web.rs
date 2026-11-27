@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Status {
     pub brightness: u32,
     pub twelve_hour: bool,
+    pub digit_colors: [u32; 4],
     pub alarm: (u16, bool, bool),
     pub zip: String,
     pub temperature: Option<i32>,
@@ -32,6 +33,9 @@ pub(crate) enum Command {
     Display {
         brightness: u32,
         twelve_hour: bool,
+    },
+    DigitColors {
+        colors: [u32; 4],
     },
     Alarm {
         minute: u16,

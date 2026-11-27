@@ -22,7 +22,7 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 2-bit indexed framebuffer. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors and four configurable digit colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
@@ -30,7 +30,7 @@ The clock starts SNTP after the network interface comes up. Time is formatted us
 
 The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. OTA and alternate LCD profiles are pending.
 
-The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock.
+The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
 With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
 
@@ -123,7 +123,7 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
 6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
 
-7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Check that the clock reflects the changes.
+7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
 8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
 
