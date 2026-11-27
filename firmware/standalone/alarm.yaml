@@ -1,0 +1,96 @@
+output:
+  - platform: ledc
+    id: speaker_pwm
+    pin: GPIO26
+    # Use a different LEDC timer from the LCD backlight.
+    channel: 2
+
+rtttl:
+  id: alarm_tone
+  output: speaker_pwm
+  gain: 30%
+
+datetime:
+  - platform: template
+    type: time
+    id: alarm_time
+    name: Daily Alarm Time
+    optimistic: true
+    restore_value: true
+    initial_value: "07:00:00"
+
+switch:
+  - platform: template
+    id: alarm_enabled
+    name: Enable Daily Alarm
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_off_action:
+      - script.execute: stop_alarm
+
+  - platform: template
+    id: alarm_sound
+    name: Enable Speaker
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_off_action:
+      - rtttl.stop: {id: alarm_tone}
+
+button:
+  - platform: template
+    name: Test Alarm
+    on_press:
+      - script.execute: ring_alarm
+
+  - platform: template
+    name: Stop Alarm
+    on_press:
+      - script.execute: stop_alarm
+
+globals:
+  - id: last_alarm_day
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const auto now = id(sntp_time).now();
+          if (!id(alarm_enabled).state || !now.is_valid()) return;
+          const auto alarm = id(alarm_time).state_as_esptime();
+          const int day = now.year * 400 + now.day_of_year;
+          if (now.hour == alarm.hour && now.minute == alarm.minute &&
+              id(last_alarm_day) != day) {
+            id(last_alarm_day) = day;
+            id(ring_alarm).execute();
+          }
+
+script:
+  - id: ring_alarm
+    mode: single
+    then:
+      - if:
+          condition:
+            light.is_off: backlight
+          then:
+            - light.turn_on: backlight
+      - component.update: clock_lcd
+      - repeat:
+          count: 15
+          then:
+            - if:
+                condition:
+                  switch.is_on: alarm_sound
+                then:
+                  - rtttl.play:
+                      id: alarm_tone
+                      rtttl: "alarm:d=8,o=6,b=160:c,p,g,p,c"
+            - delay: 2s
+
+  - id: stop_alarm
+    then:
+      - script.stop: ring_alarm
+      - rtttl.stop: {id: alarm_tone}
+      - component.update: clock_lcd
