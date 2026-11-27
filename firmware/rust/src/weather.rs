@@ -18,6 +18,7 @@ pub(crate) fn valid_zip(zip: &str) -> bool {
 pub(crate) struct Weather {
     pub(crate) zip: String,
     pub(crate) temperature: Option<i32>,
+    pub(crate) location: Option<String>,
     pub(crate) status: &'static str,
     attempted: Option<Instant>,
     measured: Option<Instant>,
@@ -25,13 +26,21 @@ pub(crate) struct Weather {
     pending: bool,
 }
 
-type WeatherResult = (String, Result<i32>);
+struct Location {
+    zip: String,
+    name: Option<String>,
+    latitude: f64,
+    longitude: f64,
+}
+
+type WeatherResult = (String, Option<String>, Result<i32>);
 
 impl Weather {
     pub(crate) fn new(zip: String) -> Self {
         let mut weather = Self {
             zip: String::new(),
             temperature: None,
+            location: None,
             status: "",
             attempted: None,
             measured: None,
@@ -45,6 +54,7 @@ impl Weather {
     pub(crate) fn set_zip(&mut self, zip: String) {
         self.zip = zip;
         self.temperature = None;
+        self.location = None;
         self.attempted = None;
         self.measured = None;
         self.status = if self.zip.is_empty() {
@@ -57,9 +67,10 @@ impl Weather {
     pub(crate) fn tick(&mut self, ready: bool) {
         if let Some((_, results)) = &self.worker {
             match results.try_recv() {
-                Ok((zip, result)) => {
+                Ok((zip, location, result)) => {
                     self.pending = false;
                     if zip == self.zip {
+                        self.location = location;
                         match result {
                             Ok(temperature) => {
                                 self.temperature = Some(temperature);
@@ -129,7 +140,11 @@ fn spawn_worker() -> std::io::Result<(SyncSender<String>, Receiver<WeatherResult
             let mut coordinates = None;
             while let Ok(zip) = jobs.recv() {
                 let result = fetch_weather(&zip, &mut coordinates);
-                if output.send((zip, result)).is_err() {
+                let name = coordinates
+                    .as_ref()
+                    .filter(|location| location.zip == zip)
+                    .and_then(|location| location.name.clone());
+                if output.send((zip, name, result)).is_err() {
                     break;
                 }
             }
@@ -137,10 +152,10 @@ fn spawn_worker() -> std::io::Result<(SyncSender<String>, Receiver<WeatherResult
     Ok((requests, results))
 }
 
-fn fetch_weather(zip: &str, coordinates: &mut Option<(String, f64, f64)>) -> Result<i32> {
+fn fetch_weather(zip: &str, coordinates: &mut Option<Location>) -> Result<i32> {
     if !coordinates
         .as_ref()
-        .is_some_and(|(cached, _, _)| cached == zip)
+        .is_some_and(|location| location.zip == zip)
     {
         let response = get_json(&format!("https://api.zippopotam.us/us/{zip}"))?;
         let place = &response["places"][0];
@@ -155,13 +170,23 @@ fn fetch_weather(zip: &str, coordinates: &mut Option<(String, f64, f64)>) -> Res
             );
             Ok(value)
         };
-        *coordinates = Some((
-            zip.to_owned(),
-            coordinate("latitude", 90.0)?,
-            coordinate("longitude", 180.0)?,
-        ));
+        let name = place["place name"]
+            .as_str()
+            .zip(place["state"].as_str())
+            .filter(|(city, state)| !city.is_empty() && !state.is_empty())
+            .map(|(city, state)| format!("{city}, {state}"));
+        *coordinates = Some(Location {
+            zip: zip.to_owned(),
+            name,
+            latitude: coordinate("latitude", 90.0)?,
+            longitude: coordinate("longitude", 180.0)?,
+        });
     }
-    let (_, lat, lon) = coordinates.as_ref().unwrap();
+    let Location {
+        latitude: lat,
+        longitude: lon,
+        ..
+    } = coordinates.as_ref().unwrap();
     let response = get_json(&format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m&temperature_unit=fahrenheit"
     ))?;

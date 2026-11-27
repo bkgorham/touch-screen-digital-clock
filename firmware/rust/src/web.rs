@@ -31,6 +31,7 @@ pub(crate) struct Status {
     pub zip: String,
     pub temperature: Option<i32>,
     pub weather: &'static str,
+    pub weather_location: Option<String>,
     pub indoor_model: &'static str,
     pub indoor_status: &'static str,
     pub indoor: Option<(i32, u16)>,

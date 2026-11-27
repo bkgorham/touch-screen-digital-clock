@@ -600,7 +600,7 @@ fn main() -> Result<()> {
     let interface = SpiInterface::new(lcd_spi, dc, &mut transfer_buffer);
     let mut display = Builder::new(ILI9341Rgb565, interface)
         .orientation(Orientation::new().rotate(Rotation::Deg90))
-        .color_order(ColorOrder::Bgr)
+        .color_order(ColorOrder::Rgb)
         .init(&mut Delay::new_default())
         .map_err(|error| anyhow!("initialize LCD: {error:?}"))?;
     let mut touch = SpiDeviceDriver::new_single(
@@ -1028,6 +1028,7 @@ fn main() -> Result<()> {
             snapshot.zip.clone_from(&weather.zip);
             snapshot.temperature = weather.temperature;
             snapshot.weather = weather.status;
+            snapshot.weather_location.clone_from(&weather.location);
             snapshot.indoor_model = indoor.model().name();
             snapshot.indoor_status = indoor.status();
             snapshot.indoor = indoor

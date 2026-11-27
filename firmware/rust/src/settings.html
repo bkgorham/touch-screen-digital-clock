@@ -84,6 +84,7 @@
 </form>
 <form id="weather">
 <h3>Outdoor temperature</h3>
+<p id="outdoorLocation" hidden></p>
 <p id="outdoor"></p>
 <label>US ZIP code <input id="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>
 <button>Save location</button>
@@ -173,6 +174,8 @@ async function refresh(all = false) {
   $('captureDark').disabled = $('captureBright').disabled = state.light_raw === null;
   $('indoorReading').textContent = state.indoor === null ? state.indoor_status :
     state.indoor[0] + ' °F · ' + state.indoor[1] + '% RH';
+  $('outdoorLocation').textContent = state.weather_location ?? '';
+  $('outdoorLocation').hidden = !state.weather_location;
   $('outdoor').textContent = state.temperature === null ? state.weather :
     state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
   $('remaining').textContent = state.timer_done ? 'Timer done' : state.timer[0] + ' · ' + time(state.timer[1]);
