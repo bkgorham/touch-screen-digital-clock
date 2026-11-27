@@ -113,28 +113,35 @@ impl DrawTarget for Canvas {
 }
 
 fn read_touch(spi: &mut impl SpiDevice<u8>) -> Result<Option<(i32, i32)>> {
-    fn sample(spi: &mut impl SpiDevice<u8>, command: u8) -> Result<i32> {
-        let mut bytes = [command, 0, 0];
-        spi.transfer_in_place(&mut bytes)
-            .map_err(|error| anyhow!("touch SPI: {error:?}"))?;
-        Ok(i32::from(u16::from_be_bytes([bytes[1], bytes[2]]) >> 3) & 4095)
-    }
+    // Keep the ADC running between conversions and power it down on the
+    // final command. Hold CS low for the entire sample group.
+    let mut samples = [
+        [0xb1, 0, 0], // Z1
+        [0xc1, 0, 0], // Z2
+        [0xd1, 0, 0], // Discard the first coordinate after sampling pressure.
+        [0x91, 0, 0],
+        [0xd1, 0, 0],
+        [0x91, 0, 0],
+        [0xd1, 0, 0],
+        [0x91, 0, 0],
+        [0xd0, 0, 0],
+    ];
+    spi.transfer_in_place(samples.as_flattened_mut())
+        .map_err(|error| anyhow!("touch SPI: {error:?}"))?;
+    let adc = |[_, high, low]: [u8; 3]| i32::from(u16::from_be_bytes([high, low]) >> 3) & 4095;
 
-    let z1 = sample(spi, 0xb0)?;
-    let z2 = sample(spi, 0xc0)?;
+    let z1 = adc(samples[0]);
+    let z2 = adc(samples[1]);
     if z1 == 0 || z1 + 4095 - z2 < 400 {
         return Ok(None);
     }
-    sample(spi, 0xd0)?; // Discard the first coordinate after sampling pressure.
-    let mut xs = [0; 3];
-    let mut ys = [0; 3];
-    for (x, y) in xs.iter_mut().zip(&mut ys) {
-        *x = sample(spi, 0x90)?;
-        *y = sample(spi, 0xd0)?;
-    }
+
+    let mut xs = [adc(samples[3]), adc(samples[5]), adc(samples[7])];
+    let mut ys = [adc(samples[4]), adc(samples[6]), adc(samples[8])];
     xs.sort_unstable();
     ys.sort_unstable();
-    let x = (xs[1] - 296).clamp(0, 3346) * (WIDTH as i32 - 1) / 3346;
+    // Match the corrected LCD's horizontal orientation.
+    let x = (3642 - xs[1]).clamp(0, 3346) * (WIDTH as i32 - 1) / 3346;
     let y = (ys[1] - 367).clamp(0, 2988) * (HEIGHT as i32 - 1) / 2988;
     Ok(Some((x, y)))
 }

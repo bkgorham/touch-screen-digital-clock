@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Updated touch sampling and matched the horizontal touch axis to the corrected LCD orientation in `0.2.0-alpha.3`.
 - Updated the Rust preview to `0.2.0-alpha.2` and removed the LCD reflection in landscape mode.
 - Added Rust preview `0.2.0-alpha.1` for the original ILI9341/XPT2046 board.
 - Added first-boot Wi-Fi entry on the touchscreen, retry and recovery for saved networks, and a confirmed option to forget Wi-Fi.
