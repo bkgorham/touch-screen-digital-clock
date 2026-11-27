@@ -8,6 +8,7 @@
 </style>
 <main>
 <h1>Clock settings</h1>
+<p>Firmware <strong>{{FIRMWARE_VERSION}}</strong></p>
 <form id="unlock">
 <label>Access code <input id="code" required minlength="16" maxlength="16" autocomplete="off" autocapitalize="characters"></label>
 <button>Unlock</button>
@@ -32,12 +33,14 @@
 </form>
 <form id="digitColors">
 <h2>Clock digit colors</h2>
+<label>All digits <input id="allDigits" type="color" value="#edf6f4"></label>
+<button type="button" id="saveAllDigits">Save all digits</button>
+<h3>Individual digits</h3>
 <label>Hour tens <input id="hourTens" type="color"></label>
 <label>Hour ones <input id="hourOnes" type="color"></label>
 <label>Minute tens <input id="minuteTens" type="color"></label>
 <label>Minute ones <input id="minuteOnes" type="color"></label>
-<button>Save colors</button>
-<button type="button" id="matchColors">Use hour tens color for all</button>
+<button>Save individual colors</button>
 </form>
 <form id="alarm">
 <h2>Daily alarm</h2>
@@ -82,6 +85,7 @@ const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
 let version = 0;
+const hexColor = value => '#' + value.toString(16).padStart(6, '0');
 const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
@@ -116,8 +120,11 @@ async function refresh(all = false) {
     $('autoLightEnabled').checked = state.auto_light;
     $('twelve').checked = state.twelve_hour;
     digitInputs.forEach((id, index) => {
-      $(id).value = '#' + state.digit_colors[index].toString(16).padStart(6, '0');
+      $(id).value = hexColor(state.digit_colors[index]);
     });
+    if (state.digit_colors.every(color => color === state.digit_colors[0])) {
+      $('allDigits').value = hexColor(state.digit_colors[0]);
+    }
     $('alarmTime').value = time(state.alarm[0]);
     $('enabled').checked = state.alarm[1];
     $('sound').checked = state.alarm[2];
@@ -151,10 +158,11 @@ function submit(id, data) {
     send(data());
   };
 }
-function send(data) {
+function send(data, afterSave) {
   return run(async () => {
     const response = await api('/api/control', data);
     await refresh();
+    if (afterSave) afterSave();
     $('message').textContent = await response.text();
   });
 }
@@ -175,8 +183,11 @@ submit('digitColors', () => ({
   action: 'digit_colors',
   colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16))
 }));
-$('matchColors').onclick = () => {
-  for (const id of digitInputs) $(id).value = $('hourTens').value;
+$('saveAllDigits').onclick = () => {
+  const color = $('allDigits').value;
+  send({action: 'digit_colors', colors: Array(4).fill(parseInt(color.slice(1), 16))}, () => {
+    for (const id of digitInputs) $(id).value = color;
+  });
 };
 submit('alarm', () => {
   const [hour, minute] = $('alarmTime').value.split(':').map(Number);

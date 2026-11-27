@@ -83,18 +83,24 @@ pub(crate) fn start(
         ..Default::default()
     })?;
     server.fn_handler("/", Method::Get, |request| -> Result<()> {
-        request
-            .into_response(
-                200,
-                None,
-                &[
-                    ("Content-Type", "text/html; charset=utf-8"),
-                    ("Cache-Control", "no-store"),
-                    ("X-Content-Type-Options", "nosniff"),
-                    ("X-Frame-Options", "DENY"),
-                ],
-            )?
-            .write_all(include_bytes!("settings.html"))?;
+        let (before, after) = include_str!("settings.html")
+            .split_once("{{FIRMWARE_VERSION}}")
+            .expect("settings page must include firmware version");
+        let version = env!("CARGO_PKG_VERSION");
+        let mut response = request.into_response(
+            200,
+            None,
+            &[
+                ("Content-Type", "text/html; charset=utf-8"),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("X-Frame-Options", "DENY"),
+                ("X-Clock-Firmware", version),
+            ],
+        )?;
+        response.write_all(before.as_bytes())?;
+        response.write_all(version.as_bytes())?;
+        response.write_all(after.as_bytes())?;
         Ok(())
     })?;
     let read_code = code.to_owned();

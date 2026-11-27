@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a dedicated all-digits color picker, displayed the firmware version on the Web screen and settings page, and clarified the CN1 connector in `0.2.0-alpha.9`.
 - Added optional automatic dimming with saved dark and bright reference readings, and archived the DHT11 and DHT22 datasheets in `0.2.0-alpha.8`.
 - Added selectable DHT11 and DHT22 indoor temperature and humidity on GPIO27 in `0.2.0-alpha.7`.
 - Archived the ESP32-2432S028R board schematic in the hardware documentation.

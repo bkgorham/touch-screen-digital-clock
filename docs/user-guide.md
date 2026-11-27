@@ -4,7 +4,7 @@ This guide applies to the clock firmware preview on the `rust-port` branch.
 
 ## Flash the prebuilt Rust image on macOS
 
-These steps install Rust preview `0.2.0-alpha.8` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.8-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
+These steps install Rust preview `0.2.0-alpha.9` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.9-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
 
 1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
 2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
@@ -15,7 +15,7 @@ These steps install Rust preview `0.2.0-alpha.8` on the original micro-USB ESP32
    "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
      -m esptool --chip esp32 --port "$PORT" \
      write-flash 0x0 \
-     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.8-factory.bin"
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.9-factory.bin"
    ```
 
 3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
@@ -51,7 +51,9 @@ The keyboard accepts printable ASCII. It supports open networks and compatible W
 
 ## Open the settings website
 
-After connecting the clock to Wi-Fi, tap **Web** on the clock. On a phone or computer on the same network, open the HTTP address shown and enter the access code from the display. The code changes when the clock restarts. The site uses local HTTP, so use it on a trusted network.
+After connecting the clock to Wi-Fi, tap **Web** on the clock. On a phone or computer on the same network, open the HTTP address shown and enter the access code from the display. The code changes when the clock restarts. The firmware version appears on the clock’s Web screen and at the top of the website, even before unlocking. The site uses local HTTP, so use it on a trusted network.
+
+If **Clock digit colors** or **Indoor temperature and humidity** is missing after unlocking, check the version and open the address shown on the clock. Update over USB with [Build and flash from source](technical-reference.md#build-and-flash-from-source), then reload the page.
 
 The site lets you change brightness, time format, and digit colors, set and test the alarm, configure indoor and outdoor readings, and control the countdown timer. Use the clock screen for Wi-Fi credentials.
 
@@ -66,7 +68,7 @@ The clock saves both readings and gradually adjusts the backlight between 15% an
 
 ## Change the clock digit colors
 
-In the settings website, open **Clock digit colors**. Pick a color for each hour and minute digit, then select **Save colors**. To match all four digits, pick the **Hour tens** color, select **Use hour tens color for all**, and save. The clock remembers the colors after restart.
+In the settings website, open **Clock digit colors**. Choose **All digits** and select **Save all digits** to apply one color across the clock. To set each position separately, use the hour and minute pickers and select **Save individual colors**. The clock remembers the colors after restart.
 
 ## Show indoor temperature and humidity
 

@@ -19,7 +19,7 @@ With USB power disconnected, plug a passive speaker rated for your board revisio
 
 ### Indoor sensor
 
-Use a DHT11 or DHT22 rated for 3.3 V. Disconnect USB power while wiring. On the V0.1 board, CN1 exposes 3.3 V, GPIO27, and ground. Confirm the connector signals for your revision before attaching the sensor.
+Use a DHT11 or DHT22 rated for 3.3 V. Disconnect USB power while wiring. The documented V0.1 CN1 is a 4-pin, 1.25 mm-pitch PicoBlade-compatible connector with 3.3 V, GPIO27, and ground. Check the pitch across the first and fourth contacts. Their centers are 3.75 mm apart at 1.25 mm pitch and 3.0 mm apart on a JST SH connector. [Board connector reference](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/PINS.md#connector-types) Confirm the connector signals for your revision before attaching the sensor.
 
 | Sensor signal | CN1 |
 | --- | --- |

@@ -514,6 +514,14 @@ fn draw_web(canvas: &mut Canvas, address: Option<&str>, code: Option<&str>) {
             true,
         );
     }
+    label(
+        canvas,
+        160,
+        177,
+        env!("CARGO_PKG_VERSION"),
+        FOREGROUND,
+        false,
+    );
     key(canvas, 10, 191, 300, 40, "Back", KEY);
 }
 
