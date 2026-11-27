@@ -118,11 +118,10 @@ From `firmware/rust`, set a build output path without spaces **before** running 
 
 ```sh
 export CARGO_TARGET_DIR=/tmp/touch-clock-ota-build
-export ESP_IDF_TOOLS_INSTALL_DIR=custom:/tmp/.embuild/espressif
 cargo build --release --locked
 ```
 
-The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
+The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
 ### 4. Install the OTA layout over USB and verify boot
 
