@@ -1,36 +1,41 @@
-# Rust clock setup and use
+# Clock setup and use
 
-This guide applies to the clock firmware preview on the `main` branch.
+This guide covers firmware `0.2.0-alpha.15` on the original micro-USB ESP32-2432S028R.
 
-## Flash the prebuilt Rust image on macOS
+## Choose an installation method
 
-These steps install Rust preview `0.2.0-alpha.15` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.15-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps for the one-time USB migration from an older Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
+| Starting point | Installation method |
+| --- | --- |
+| Firmware `0.2.0-alpha.10` or later | [Update over Wi-Fi](#update-firmware-over-wi-fi) to retain settings. |
+| Earlier clock firmware with settings to keep | [Install the two-slot layout over USB](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). |
+| New board or clean installation | [Flash a factory image](#flash-a-factory-image-on-macos) or [build and flash from source](technical-reference.md#build-and-flash-from-source). |
 
-1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
-2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
+## Flash a factory image on macOS
+
+Writing the merged factory image at offset `0x0` clears saved settings. Use the USB migration above if you need to keep them.
+
+1. Install `espflash` using the [macOS prerequisites](technical-reference.md#1-install-the-macos-prerequisites) and [ESP32 tool installation](technical-reference.md#2-install-the-esp32-build-and-flash-tools).
+2. Obtain the merged factory image. For a source checkout, see [Build a factory image](technical-reference.md#build-a-factory-image).
+3. Connect the board with a USB data cable. Run `ls /dev/cu.*` and identify the new port. Run the following from the directory containing the image and replace the example port with your board's port.
 
    ```sh
-   PORT=/dev/cu.usbserial-XXXX
-
-   "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
-     -m esptool --chip esp32 --port "$PORT" \
-     write-flash 0x0 \
-     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.15-factory.bin"
+   espflash write-bin --chip esp32 --port /dev/cu.usbserial-XXXX \
+     0x0 touch-clock-0.2.0-alpha.15-factory.bin
    ```
 
-3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
+4. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the calibration and setup steps below.
 
-If `esptool` stays at **Connecting…**, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry. The factory image includes the bootloader, partition table, and application. Write this merged image at address `0x0`.
+If the tool stays at **Connecting…**, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry.
 
 ## Calibrate the touchscreen
 
-On the first boot with this firmware, the clock shows **Touch calibration** before Wi-Fi setup or reconnecting to a saved network. Press and briefly hold the center of each crosshair until the next one appears, then lift your finger. A blunt stylus helps with small targets. The clock saves the calibration when all four points line up.
+When the board has no saved calibration, the clock shows **Touch calibration** before Wi-Fi setup or reconnecting to a saved network. Press and briefly hold the center of each crosshair until the next one appears, then lift your finger. A blunt stylus helps with small targets. The clock saves the calibration when all four points line up.
 
 To recalibrate, press and hold the touchscreen while pressing **RESET**. Keep holding until **Touch calibration** appears, then lift and follow the targets. Calibrating again preserves Wi-Fi and alarm settings.
 
 ## Set up Wi-Fi on the clock
 
-1. Power on the clock after installing the Rust firmware. The **Wi-Fi setup** screen opens when the clock has no saved network.
+1. Power on the clock after installing the firmware. The **Wi-Fi setup** screen opens when the clock has no saved network.
 2. Tap **Network** and enter the exact name of your 2.4 GHz network. Tap **Password** and enter its password. The keyboard switch cycles lowercase, uppercase, and symbols. Password characters appear as asterisks. Leave the password field empty for an open network.
 3. Tap **Connect** and wait for the attempt to finish. If it fails, correct the details and try again. You can also choose **Skip** and return to setup later by tapping **Wi-Fi** on the clock.
 4. After connecting, the clock saves the network and returns to the time and date screen. **Waiting for network time** appears until the first time sync.
@@ -59,13 +64,13 @@ The keyboard accepts printable ASCII. It supports open networks and compatible W
 
 On the clock face, tap **Reset**, then choose **Erase settings** to confirm or **Cancel** to go back. Factory reset clears saved Wi-Fi, the web password, the custom hostname, the HTTPS certificate and private key, touch and light calibration, sensor settings, digit colors, and alarm settings. The current firmware stays installed.
 
-After restart, complete touch calibration and Wi-Fi setup. The clock returns to 12-hour time and 65% brightness. After connecting to Wi-Fi, the clock generates a new HTTPS certificate and shows a new setup password under **Web**.
+After restart, complete touch calibration, then set up Wi-Fi or set the time manually. The clock returns to 12-hour time and 65% brightness. After connecting to Wi-Fi, the clock generates a new HTTPS certificate and shows a new setup password under **Web**.
 
 ## Open the settings website
 
-After connecting to Wi-Fi, tap **Web** on the clock. Open the displayed hostname or IP address from a phone or computer on the same network. The local site uses HTTPS. An HTTP visit redirects to HTTPS. Use the IP address if the hostname does not resolve. The first time, enter the **eight-character setup password** displayed on the clock. The firmware version appears on the clock and website. The clock uses a self-signed certificate, so browsers will flag it until you trust that device's certificate. The [certificate verification steps](technical-reference.md#verify-the-web-certificate) show how to match it to the clock's USB serial log. A factory reset replaces the certificate and key.
+After connecting to Wi-Fi, tap **Web** on the clock. Open the displayed HTTPS address using its hostname or IP address from a phone or computer on the same network. The local site uses HTTPS. An HTTP visit redirects to HTTPS. Use the IP address if the hostname does not resolve. The first time, enter the **eight-character setup password** displayed on the clock. The firmware version appears on the clock and website. The clock uses a self-signed certificate, so browsers will flag it until you trust that device's certificate. The [certificate verification steps](technical-reference.md#verify-the-web-certificate) show how to match it to the clock's USB serial log. A factory reset replaces the certificate and key.
 
-If **Clock digit colors** or **Indoor temperature and humidity** is missing after unlocking, check the version and open the address shown on the clock. Update over USB with [Build and flash from source](technical-reference.md#build-and-flash-from-source), then reload the page.
+If **Clock digit colors** or **Indoor temperature and humidity** is missing after unlocking, check the version and open the address shown on the clock. Use the [installation table](#choose-an-installation-method) to choose an update method, then reload the page.
 
 The website groups settings under **Clock display**, **Alarm and timer**, **Environment**, and **Device**. Use the clock screen for Wi-Fi credentials.
 
@@ -105,11 +110,9 @@ When the countdown ends, the clock displays **Timer done**. If the speaker is en
 
 ## Update firmware over Wi-Fi
 
-The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). That procedure keeps saved settings from an existing Rust installation.
+The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). That procedure keeps saved settings from an earlier version of this firmware.
 
 1. On the clock, tap **Web**, open the displayed address, and unlock it.
 2. Under **Firmware update**, choose the [clock application .bin](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
 3. Select **Upload and restart**. Keep the clock powered until it restarts.
-4. Reload the settings page and check the new firmware version. Use your saved web password again if prompted.
-
-After power loss, either set the time manually or wait for another network sync.
+4. After the clock reconnects, tap **Web** again and open the address it shows. When upgrading from an HTTP-only version, [verify the new HTTPS certificate](technical-reference.md#verify-the-web-certificate) before trusting it. Check the firmware version and unlock with your saved web password.

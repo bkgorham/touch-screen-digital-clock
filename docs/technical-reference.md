@@ -1,5 +1,7 @@
 # Technical reference
 
+This reference covers firmware `0.2.0-alpha.15` on `main`.
+
 ## Hardware
 
 The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI9341 LCD and XPT2046 resistive touch. The [manufacturer datasheet](hardware/ESP32-2432S028R-datasheet.pdf) identifies the board and its connectors. The [manufacturer schematic](hardware/ESP32-2432S028R-schematic.pdf) shows the electrical connections.
@@ -53,7 +55,7 @@ The settings website is served by ESP-IDF over local HTTPS when the station has 
 
 On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the password is sent only to the HTTPS settings endpoint. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. The 12/24-hour format is set on the website. The clock-face **Reset** button requires a separate **Erase settings** tap, clears only the application's NVS namespace, and restarts into first-run setup. Reset is unavailable while a firmware upload is in progress. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
-With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
+With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The settings site shows the city and state returned for the saved ZIP code. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
 
 The indoor sensor is disabled by default. The saved web setting selects the start pulse and decoder. Both models share open-drain GPIO27, bounded pulse capture, and checksum validation. The clock reads about every ten seconds and removes the last reading if reception fails. Indoor readings work independently of Wi-Fi after the model is saved.
 
@@ -63,7 +65,7 @@ The countdown uses a monotonic deadline, so network time changes do not change i
 
 The clock serves settings on TCP 443. Port 80 provides a redirect to the clock's HTTPS address. It generates a per-device P-256 key and self-signed certificate when first connected. The certificate contains the `.local` hostname and the IPv4 address observed when it starts HTTPS. The certificate and key are stored in the same NVS namespace as the clock settings and erased by factory reset. A regular restart reuses them if the hostname and IP are unchanged. If DHCP assigns a different address while the clock is running, use its `.local` name for certificate matching or restart the clock to generate a certificate containing the new IP.
 
-The clock logs `Web certificate SHA-256` on USB serial when HTTPS starts. Use the IP shown on the clock to retrieve the public certificate and compare its fingerprint with that log before trusting it in your browser or operating system. A factory reset requires verifying and trusting the new certificate.
+The clock logs `Web certificate SHA-256` on USB serial when HTTPS starts. With the clock connected by USB, run `espflash monitor --port /dev/cu.usbserial-XXXX` using your board's port. Press **RESET** if the startup log has already passed, then wait for Wi-Fi and HTTPS to come up. In a second Terminal window, retrieve the public certificate using the IP shown under **Web**. Compare the SHA-256 fingerprints before trusting the certificate in your browser or operating system. Repeat verification after a factory reset or anytime the clock generates a replacement certificate.
 
 ```sh
 CLOCK_IP=192.168.1.23
@@ -74,7 +76,7 @@ openssl x509 -in clock-cert.pem -noout -sha256 -fingerprint
 
 ## Build and flash from source
 
-Start here on a Mac with no development tools installed. You need an ESP32-2432S028R, a USB data cable, internet access, and access to the private GitHub repository. If you already have a factory image, use the [prebuilt-image instructions](user-guide.md#flash-the-prebuilt-rust-image-on-macos).
+Start here on a Mac with no development tools installed. You need an ESP32-2432S028R, a USB data cable, internet access, and access to the private GitHub repository. If you already have a factory image, use the [prebuilt-image instructions](user-guide.md#flash-a-factory-image-on-macos).
 
 ### 1. Install the macOS prerequisites
 
@@ -138,7 +140,7 @@ The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, an
 
 ### 4. Install the OTA layout over USB and verify boot
 
-Use this USB step for a new board or a one-time upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from a previous Rust build. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
+Use this USB step for a new board or a one-time upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from an earlier build of this firmware. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
 
 Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
@@ -151,7 +153,23 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password there and check that the displayed time updates after synchronization. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+
+## Build a factory image
+
+From `firmware/rust`, after a successful release build, generate the merged image for a clean USB installation.
+
+```sh
+build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
+mkdir -p target
+espflash save-image --chip esp32 --flash-size 4mb --merge \
+  --bootloader "$build_dir/bootloader.bin" \
+  --partition-table "$build_dir/partition-table.bin" \
+  --target-app-partition ota_0 \
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.2.0-alpha.15-factory.bin
+```
+
+Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [two-slot installation procedure](#4-install-the-ota-layout-over-usb-and-verify-boot).
 
 ## Build an OTA update file
 
@@ -179,23 +197,16 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
 6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
-
-7. Open **Web**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
-8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
+7. Open **Web**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Apply one color to all digits, then set four distinct colors including red and blue. Confirm the display matches and restores them after reboot.
+8. Set a valid ZIP code and confirm the website shows the city and state and a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
-
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
-
 11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
-
-12. Upgrade a single-slot Rust build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
+12. Upgrade a single-slot clock build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
 13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
-
 14. Confirm that a new installation shows an eight-character setup password. Change it in the website, verify that the old password is rejected and the display no longer shows it, then reboot and verify the new password still works.
 15. Put two clocks on the same network and confirm that their default hostnames differ. Rename one clock and verify the new DHCP and mDNS hostname after restart. Use the displayed IP address to verify access from a client without mDNS.
-
 16. Set a custom hostname, password, digit color, and time format. Open **Reset** and select **Cancel** to verify the settings stay in place. Then confirm **Erase settings** on a test unit and verify that calibration and Wi-Fi setup reopen with factory defaults.
-
 17. With Wi-Fi skipped, set a local date and time, confirm the time advances, and verify that a short test alarm can trigger offline.
 18. Request the clock on port 80 and verify that it redirects to HTTPS. Match the HTTPS certificate fingerprint to the USB log. Verify that a regular restart on the same address reuses the certificate and that a confirmed factory reset generates a different fingerprint after network setup.
 
