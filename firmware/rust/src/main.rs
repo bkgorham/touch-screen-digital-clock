@@ -1,7 +1,11 @@
 mod alarm;
+mod ambient;
 mod calibration;
+mod identity;
+mod indoor;
 mod setup;
 mod timer;
+mod update;
 mod weather;
 mod web;
 
@@ -9,7 +13,10 @@ use std::{
     convert::Infallible,
     ffi::CString,
     mem::MaybeUninit,
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -21,12 +28,16 @@ use embedded_graphics::{
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle},
-    text::{Alignment, Text},
+    text::Text,
 };
 use embedded_hal::spi::SpiDevice;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
     hal::{
+        adc::{
+            attenuation,
+            oneshot::{config::AdcChannelConfig, AdcChannelDriver, AdcDriver},
+        },
         delay::Delay,
         gpio::{Gpio12, PinDriver},
         ledc::{config::TimerConfig, LedcDriver, LedcTimerDriver},
@@ -34,6 +45,7 @@ use esp_idf_svc::{
         prelude::*,
         spi::{config, Dma, SpiDeviceDriver},
     },
+    mdns::EspMdns,
     nvs::{EspDefaultNvs, EspDefaultNvsPartition},
     sntp::EspSntp,
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
@@ -47,6 +59,7 @@ use mipidsi::{
 
 use alarm::Alarm;
 use calibration::{Calibration, Coordinates, TARGETS};
+use indoor::{Indoor, Model};
 use setup::{key, label, Action, Setup};
 use timer::Timer;
 use weather::Weather;
@@ -58,10 +71,15 @@ const BACKGROUND: Rgb565 = Rgb565::new(1, 5, 4);
 const FOREGROUND: Rgb565 = Rgb565::new(29, 61, 30);
 const ACCENT: Rgb565 = Rgb565::new(11, 55, 24);
 const KEY: Rgb565 = Rgb565::new(5, 13, 9);
-const PALETTE: [Rgb565; 4] = [BACKGROUND, FOREGROUND, ACCENT, KEY];
-const PIXELS_PER_BYTE: usize = 4;
+const PALETTE: [Rgb565; 8] = [
+    BACKGROUND, FOREGROUND, ACCENT, KEY, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND,
+];
+const PIXELS_PER_BYTE: usize = 2;
+const DIGIT_COLORS_KEY: &str = "digit-colors";
+const DEFAULT_DIGIT_COLORS: [u32; 4] = [0xedf6f4; 4];
 const WIFI_KEY: &str = "station";
 const BRIGHTNESS: [u32; 3] = [15, 65, 100];
+const INDOOR_MODEL_KEY: &str = "indoor-model";
 const ZIP_KEY: &str = "weather-zip";
 const CLOCK_BUTTONS: [(i32, u32); 6] = [
     (10, 49),
@@ -74,26 +92,64 @@ const CLOCK_BUTTONS: [(i32, u32); 6] = [
 
 struct Canvas {
     pixels: Vec<u8>,
+    palette: [Rgb565; 8],
     scale: i32,
 }
 
 impl Canvas {
     fn reset(&mut self, color: Rgb565) {
-        self.pixels.fill(color_index(color) * 0x55);
+        let index = self.color_index(color);
+        self.pixels.fill(index * 0x11);
     }
 
     fn colors(&self) -> impl Iterator<Item = Rgb565> + '_ {
         self.pixels.iter().flat_map(|&byte| {
-            (0..PIXELS_PER_BYTE).map(move |pixel| PALETTE[((byte >> (pixel * 2)) & 3) as usize])
+            [
+                self.palette[(byte & 0x0f) as usize],
+                self.palette[(byte >> 4) as usize],
+            ]
         })
+    }
+
+    fn color_index(&self, color: Rgb565) -> u8 {
+        self.palette
+            .iter()
+            .position(|&entry| entry == color)
+            .unwrap_or(0) as u8
+    }
+
+    fn set_digit_colors(&mut self, colors: [u32; 4]) {
+        for (entry, color) in self.palette[4..].iter_mut().zip(colors) {
+            *entry = Rgb565::new(
+                ((color >> 19) & 31) as u8,
+                ((color >> 10) & 63) as u8,
+                ((color >> 3) & 31) as u8,
+            );
+        }
     }
 }
 
-fn color_index(color: Rgb565) -> u8 {
-    PALETTE
-        .iter()
-        .position(|&entry| entry == color)
-        .unwrap_or(0) as u8
+fn load_digit_colors(nvs: &EspDefaultNvs) -> Result<[u32; 4]> {
+    let mut buffer = [0; 12];
+    let Some(data) = nvs.get_blob(DIGIT_COLORS_KEY, &mut buffer)? else {
+        return Ok(DEFAULT_DIGIT_COLORS);
+    };
+    if data.len() != 12 {
+        return Ok(DEFAULT_DIGIT_COLORS);
+    }
+    Ok(std::array::from_fn(|index| {
+        let offset = index * 3;
+        u32::from_be_bytes([0, data[offset], data[offset + 1], data[offset + 2]])
+    }))
+}
+
+fn store_digit_colors(nvs: &mut EspDefaultNvs, colors: [u32; 4]) -> Result<()> {
+    let mut buffer = [0; 12];
+    for (destination, color) in buffer.chunks_exact_mut(3).zip(colors) {
+        destination.copy_from_slice(&color.to_be_bytes()[1..]);
+    }
+    nvs.set_blob(DIGIT_COLORS_KEY, &buffer)?;
+    Ok(())
 }
 
 impl OriginDimensions for Canvas {
@@ -117,13 +173,13 @@ impl DrawTarget for Canvas {
             }
             let x = (point.x * self.scale) as usize;
             let y = (point.y * self.scale) as usize;
-            let color = color_index(color);
+            let color = self.color_index(color);
             for row in y..y + self.scale as usize {
                 for col in x..x + self.scale as usize {
                     let index = row * WIDTH as usize + col;
-                    let shift = (index % PIXELS_PER_BYTE) * 2;
+                    let shift = (index % PIXELS_PER_BYTE) * 4;
                     let byte = &mut self.pixels[index / PIXELS_PER_BYTE];
-                    *byte = (*byte & !(3 << shift)) | (color << shift);
+                    *byte = (*byte & !(0x0f << shift)) | (color << shift);
                 }
             }
         }
@@ -345,6 +401,7 @@ fn draw_clock(
     local: Option<&libc::tm>,
     twelve_hour: bool,
     temperature: Option<i32>,
+    indoor: Option<indoor::Reading>,
     wifi_connected: bool,
     alert: Option<&str>,
 ) {
@@ -383,26 +440,40 @@ fn draw_clock(
         label(canvas, 160, 36, "Waiting for network time", ACCENT, true);
     }
     canvas.scale = 5;
-    Text::with_alignment(
-        &digits,
-        Point::new(32, 25),
-        MonoTextStyle::new(&FONT_10X20, FOREGROUND),
-        Alignment::Center,
-    )
-    .draw(canvas)
-    .unwrap();
+    let cell_width = (FONT_10X20.character_size.width + FONT_10X20.character_spacing) as i32;
+    let left = (canvas.size().width as i32 - 5 * cell_width) / 2;
+    let colors = [
+        canvas.palette[4],
+        canvas.palette[5],
+        FOREGROUND,
+        canvas.palette[6],
+        canvas.palette[7],
+    ];
+    for (index, (digit, color)) in digits.chars().zip(colors).enumerate() {
+        let mut character = [0; 4];
+        Text::new(
+            digit.encode_utf8(&mut character),
+            Point::new(left + index as i32 * cell_width, 25),
+            MonoTextStyle::new(&FONT_10X20, color),
+        )
+        .draw(canvas)
+        .unwrap();
+    }
     canvas.scale = 1;
-    if let Some(temperature) = temperature {
-        label(
-            canvas,
-            160,
-            177,
-            &format!("Outside {temperature} F"),
-            FOREGROUND,
-            true,
-        );
-    } else if !wifi_connected {
-        label(canvas, 160, 177, "Wi-Fi disconnected", FOREGROUND, false);
+    let conditions = match (indoor, temperature) {
+        (Some(room), Some(outside)) => format!(
+            "In {} F  {}%  |  Out {} F",
+            room.fahrenheit(),
+            room.humidity(),
+            outside
+        ),
+        (Some(room), None) => format!("Inside {} F  {}% RH", room.fahrenheit(), room.humidity()),
+        (None, Some(outside)) => format!("Outside {outside} F"),
+        (None, None) if !wifi_connected => "Wi-Fi disconnected".into(),
+        _ => String::new(),
+    };
+    if !conditions.is_empty() {
+        label(canvas, 160, 177, &conditions, FOREGROUND, true);
     }
     if let Some(alert) = alert {
         key(canvas, 10, 191, 300, 40, alert, ACCENT);
@@ -417,28 +488,36 @@ fn draw_clock(
     }
 }
 
-fn draw_web(canvas: &mut Canvas, address: Option<&str>, code: Option<&str>) {
+fn draw_web(
+    canvas: &mut Canvas,
+    hostname: &str,
+    address: Option<&str>,
+    setup_password: Option<&str>,
+    mdns: bool,
+) {
     canvas.reset(BACKGROUND);
-    label(canvas, 160, 35, "Web settings", ACCENT, true);
-    if let Some((address, code)) = address.zip(code) {
+    label(canvas, 160, 30, "Web settings", ACCENT, true);
+    let name = if mdns {
+        format!("{hostname}.local")
+    } else {
+        hostname.to_owned()
+    };
+    label(canvas, 160, 65, &name, FOREGROUND, true);
+    if let Some(address) = address {
         label(
             canvas,
             160,
-            75,
-            "Open this address on the same Wi-Fi",
-            FOREGROUND,
-            false,
-        );
-        label(
-            canvas,
-            160,
-            101,
+            94,
             &format!("http://{address}/"),
             FOREGROUND,
             true,
         );
-        label(canvas, 160, 133, "Access code", FOREGROUND, false);
-        label(canvas, 160, 155, code, ACCENT, true);
+        if let Some(password) = setup_password {
+            label(canvas, 160, 123, "Setup password", FOREGROUND, false);
+            label(canvas, 160, 147, password, ACCENT, true);
+        } else {
+            label(canvas, 160, 136, "Use your web password", FOREGROUND, false);
+        }
     } else {
         label(
             canvas,
@@ -449,6 +528,14 @@ fn draw_web(canvas: &mut Canvas, address: Option<&str>, code: Option<&str>) {
             true,
         );
     }
+    label(
+        canvas,
+        160,
+        177,
+        env!("CARGO_PKG_VERSION"),
+        FOREGROUND,
+        false,
+    );
     key(canvas, 10, 191, 300, 40, "Back", KEY);
 }
 
@@ -466,9 +553,37 @@ fn main() -> Result<()> {
         EspWifi::new(peripherals.modem, event_loop.clone(), None)?,
         event_loop,
     )?;
+    let hostname = identity::hostname(&nvs)?;
+    identity::apply_hostname(wifi.wifi().sta_netif(), &hostname)?;
+    let web_password = Arc::new(Mutex::new(identity::Password::load(&nvs)?));
+    let mut mdns = None;
     let mut sntp = None;
 
     let pins = peripherals.pins;
+    let mut light_adc = AdcDriver::new(peripherals.adc1)
+        .and_then(|adc| {
+            AdcChannelDriver::new(
+                adc,
+                pins.gpio34,
+                &AdcChannelConfig {
+                    attenuation: attenuation::DB_11,
+                    ..Default::default()
+                },
+            )
+        })
+        .map_err(|error| log::warn!("Ambient light ADC unavailable: {error}"))
+        .ok();
+    let mut light = ambient::Ambient::new(
+        nvs.get_u8(ambient::ENABLED_KEY)?.unwrap_or(0) != 0,
+        nvs.get_u16(ambient::DARK_KEY)?,
+        nvs.get_u16(ambient::BRIGHT_KEY)?,
+    );
+    let mut indoor_model = [0; 6];
+    let model = nvs
+        .get_str(INDOOR_MODEL_KEY, &mut indoor_model)?
+        .and_then(Model::parse)
+        .unwrap_or_default();
+    let mut indoor = Indoor::new(pins.gpio27, model)?;
     let lcd_spi = SpiDeviceDriver::new_single(
         peripherals.spi2,
         pins.gpio14,
@@ -522,19 +637,24 @@ fn main() -> Result<()> {
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status::default()));
     let mut web_server = None;
-    let mut web_code = None;
+    let reboot_requested = Arc::new(AtomicBool::new(false));
+    let mut reboot_started = None;
     let mut web_retry = None;
     let mut brightness = nvs
         .get_u8("brightness")?
         .filter(|&index| index < 3)
         .unwrap_or(1);
     let mut twelve_hour = nvs.get_u8("12h")?.unwrap_or(1) != 0;
-    set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
+    let mut applied_brightness = BRIGHTNESS[brightness as usize];
+    set_backlight(&mut backlight, applied_brightness)?;
 
+    let mut digit_colors = load_digit_colors(&nvs)?;
     let mut canvas = Canvas {
+        palette: PALETTE,
         pixels: vec![0; (WIDTH * HEIGHT) as usize / PIXELS_PER_BYTE],
         scale: 1,
     };
+    canvas.set_digit_colors(digit_colors);
     let mut present = |canvas: &Canvas| {
         display
             .fill_contiguous(&canvas.bounding_box(), canvas.colors())
@@ -574,11 +694,22 @@ fn main() -> Result<()> {
         }
     }
 
+    let mut verify_boot = update::pending_verification().unwrap_or_else(|error| {
+        log::warn!("Could not check OTA boot state: {error}");
+        false
+    });
+    let health_since = Instant::now();
+    let mut frames = 0;
     let mut was_pressed = false;
     let mut redraw = true;
     let mut last_frame = Instant::now();
     let mut last_reconnect = Instant::now();
     loop {
+        if reboot_requested.load(Ordering::Acquire)
+            && reboot_started.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1)
+        {
+            esp_idf_svc::hal::reset::restart();
+        }
         let local = local_time();
         if timer.expired() {
             timer_alert = true;
@@ -665,7 +796,10 @@ fn main() -> Result<()> {
                     {
                         Some(0) => {
                             brightness = (brightness + 1) % 3;
-                            set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
+                            if light.enabled {
+                                light.enabled = false;
+                                nvs.set_u8(ambient::ENABLED_KEY, 0)?;
+                            }
                             nvs.set_u8("brightness", brightness)?;
                         }
                         Some(1) => {
@@ -708,14 +842,42 @@ fn main() -> Result<()> {
                 }
             }
         }
+        let light_sampled = light.sample(|| {
+            let adc = light_adc.as_mut()?;
+            let mut sum = 0_u32;
+            for _ in 0..8 {
+                sum += u32::from(adc.read_raw().ok()?);
+            }
+            Some((sum / 8) as u16)
+        });
+        indoor.tick();
         weather.tick(configured && online && local.is_some());
         if configured && online {
             if web_server.is_none()
                 && web_retry.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(10))
             {
                 web_retry = Some(Instant::now());
-                let code = web_code.get_or_insert_with(web::new_code);
-                match web::start(code, status.clone(), web_requests.clone()) {
+                {
+                    let mut password = web_password.lock().unwrap();
+                    if password.is_none() {
+                        *password = Some(identity::Password::initialize(&mut nvs)?);
+                    }
+                }
+                if mdns.is_none() {
+                    match EspMdns::take().and_then(|mut service| {
+                        service.set_hostname(&hostname)?;
+                        Ok(service)
+                    }) {
+                        Ok(service) => mdns = Some(service),
+                        Err(error) => log::warn!("Local hostname discovery unavailable: {error}"),
+                    }
+                }
+                match web::start(
+                    web_password.clone(),
+                    status.clone(),
+                    web_requests.clone(),
+                    reboot_requested.clone(),
+                ) {
                     Ok(server) => web_server = Some(server),
                     Err(error) => log::warn!("Could not start web settings: {error}"),
                 }
@@ -726,9 +888,27 @@ fn main() -> Result<()> {
         }
 
         let mut response = None;
+        let mut restart_after_reply = false;
         if let Ok((command, reply)) = requests.try_recv() {
             let update = || -> Result<(), &'static str> {
                 match command {
+                    Command::ChangePassword { password } => {
+                        if !identity::valid_password(&password) {
+                            return Err("Use 8–64 printable ASCII characters without spaces.");
+                        }
+                        let replacement = identity::Password::change(&mut nvs, &password)
+                            .map_err(|_| "Could not save web password.")?;
+                        *web_password.lock().unwrap() = Some(replacement);
+                    }
+                    Command::Hostname {
+                        hostname: requested,
+                    } => {
+                        let name = identity::normalize_hostname(&requested)
+                            .ok_or("Use 1–30 letters, digits or hyphens, with at least one letter and no leading or trailing hyphen.")?;
+                        identity::set_hostname(&mut nvs, &name)
+                            .map_err(|_| "Could not save hostname.")?;
+                        restart_after_reply = true;
+                    }
                     Command::Display {
                         brightness: percent,
                         twelve_hour: format,
@@ -744,8 +924,31 @@ fn main() -> Result<()> {
                             .map_err(|_| "Could not save time format.")?;
                         brightness = index;
                         twelve_hour = format;
-                        set_backlight(&mut backlight, percent)
-                            .map_err(|_| "Could not change backlight.")?;
+                    }
+                    Command::AutoLight { enabled } => {
+                        nvs.set_u8(ambient::ENABLED_KEY, u8::from(enabled))
+                            .map_err(|_| "Could not save automatic dimming.")?;
+                        light.enabled = enabled;
+                    }
+                    Command::CaptureLight { bright } => {
+                        let reading = light.raw.ok_or("No light reading available.")?;
+                        let (key, point) = if bright {
+                            (ambient::BRIGHT_KEY, &mut light.bright)
+                        } else {
+                            (ambient::DARK_KEY, &mut light.dark)
+                        };
+                        nvs.set_u16(key, reading)
+                            .map_err(|_| "Could not save light calibration.")?;
+                        *point = Some(reading);
+                    }
+                    Command::DigitColors { colors } => {
+                        if colors.iter().any(|&color| color > 0xff_ffff) {
+                            return Err("Select four valid RGB colors.");
+                        }
+                        store_digit_colors(&mut nvs, colors)
+                            .map_err(|_| "Could not save digit colors.")?;
+                        digit_colors = colors;
+                        canvas.set_digit_colors(colors);
                     }
                     Command::Alarm {
                         minute,
@@ -766,6 +969,12 @@ fn main() -> Result<()> {
                     Command::Dismiss => alarm
                         .dismiss(&mut speaker)
                         .map_err(|_| "Could not stop alert.")?,
+                    Command::Indoor { model } => {
+                        let model = Model::parse(&model).ok_or("Select Off, DHT11, or DHT22.")?;
+                        nvs.set_str(INDOOR_MODEL_KEY, model.name())
+                            .map_err(|_| "Could not save sensor model.")?;
+                        indoor.set_model(model);
+                    }
                     Command::Weather { zip } => {
                         if !weather::valid_zip(&zip) {
                             return Err("Enter a five-digit US ZIP code or clear the field.");
@@ -794,22 +1003,49 @@ fn main() -> Result<()> {
             response = Some((reply, update()));
             redraw = true;
         }
+        let next_brightness = match light.target() {
+            Some(target) if light_sampled => {
+                target.clamp(applied_brightness.saturating_sub(4), applied_brightness + 4)
+            }
+            Some(_) => applied_brightness,
+            None => BRIGHTNESS[brightness as usize],
+        };
+        if next_brightness != applied_brightness {
+            set_backlight(&mut backlight, next_brightness)?;
+            applied_brightness = next_brightness;
+        }
         if web_server.is_some() {
             let mut snapshot = status.lock().unwrap();
+            snapshot.hostname.clone_from(&hostname);
             snapshot.brightness = BRIGHTNESS[brightness as usize];
+            snapshot.auto_light = light.enabled;
+            snapshot.light_raw = light.raw;
+            snapshot.light_status = light.status();
+            snapshot.applied_brightness = applied_brightness;
             snapshot.twelve_hour = twelve_hour;
+            snapshot.digit_colors = digit_colors;
             snapshot.alarm = alarm.settings();
             snapshot.zip.clone_from(&weather.zip);
             snapshot.temperature = weather.temperature;
             snapshot.weather = weather.status;
+            snapshot.indoor_model = indoor.model().name();
+            snapshot.indoor_status = indoor.status();
+            snapshot.indoor = indoor
+                .reading()
+                .map(|reading| (reading.fahrenheit(), reading.humidity()));
             snapshot.timer = timer.state();
             snapshot.timer_done = timer_alert && alarm.ringing();
         }
         if let Some((reply, outcome)) = response {
             let _ = reply.send(outcome);
+            if restart_after_reply {
+                reboot_requested.store(true, Ordering::Release);
+            }
         }
 
-        if redraw || (setup.is_none() && last_frame.elapsed() >= Duration::from_secs(1)) {
+        if redraw
+            || ((setup.is_none() || verify_boot) && last_frame.elapsed() >= Duration::from_secs(1))
+        {
             if alarm.ringing() {
                 let text = if timer_alert {
                     "Timer done  |  Tap to stop"
@@ -821,6 +1057,7 @@ fn main() -> Result<()> {
                     local.as_ref(),
                     twelve_hour,
                     weather.temperature,
+                    indoor.reading(),
                     online,
                     Some(text),
                 );
@@ -838,7 +1075,14 @@ fn main() -> Result<()> {
                 } else {
                     None
                 };
-                draw_web(&mut canvas, address.as_deref(), web_code.as_deref());
+                let password = web_password.lock().unwrap();
+                draw_web(
+                    &mut canvas,
+                    &hostname,
+                    address.as_deref(),
+                    password.as_ref().and_then(identity::Password::setup_value),
+                    mdns.is_some(),
+                );
             } else if let Some(form) = &setup {
                 form.draw(&mut canvas, configured);
             } else {
@@ -847,13 +1091,24 @@ fn main() -> Result<()> {
                     local.as_ref(),
                     twelve_hour,
                     weather.temperature,
+                    indoor.reading(),
                     online,
                     None,
                 );
             }
             present(&canvas)?;
             last_frame = Instant::now();
+            if verify_boot {
+                frames += 1;
+            }
             redraw = false;
+        }
+        if verify_boot && frames >= 3 && health_since.elapsed() >= Duration::from_secs(3) {
+            verify_boot = false;
+            match update::confirm_running() {
+                Ok(()) => log::info!("OTA startup check passed"),
+                Err(error) => log::warn!("Could not confirm OTA firmware: {error}"),
+            }
         }
         thread::sleep(Duration::from_millis(30));
     }

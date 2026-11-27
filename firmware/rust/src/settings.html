@@ -4,25 +4,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clock settings</title>
 <style>
-:root{color-scheme:dark;background:#101a22;color:#edf6f8;font:16px system-ui}body{max-width:42rem;margin:auto;padding:1rem}h2{font-size:1.1rem;margin-top:0}section,form{border:1px solid #385463;border-radius:.65rem;padding:1rem;margin:.85rem 0}label{display:block;margin:.6rem 0}button,input,select{font:inherit;padding:.45rem;margin:.15rem;border-radius:.3rem}input[type=checkbox]{vertical-align:middle}button{background:#72d4c2;color:#10201d;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:default}output{display:block;min-height:1.5em;color:#85dece}p{margin:.5em 0}
+:root{color-scheme:dark;background:#101a22;color:#edf6f8;font:16px system-ui}body{max-width:42rem;margin:auto;padding:1rem}h2{font-size:1.25rem;margin-top:0}h3,h4{font-size:1rem;margin:.4rem 0}section,#unlock{border:1px solid #385463;border-radius:.65rem;padding:1rem;margin:.85rem 0}section form+form{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}nav{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:.6rem 0}nav a{color:#85dece}label{display:block;margin:.6rem 0}button,input,select{font:inherit;padding:.45rem;margin:.15rem;border-radius:.3rem}input[type=checkbox]{vertical-align:middle}button{background:#72d4c2;color:#10201d;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:default}output{display:block;min-height:1.5em;color:#85dece}p{margin:.5em 0}
 </style>
 <main>
 <h1>Clock settings</h1>
+<p>Firmware <strong>{{FIRMWARE_VERSION}}</strong></p>
 <form id="unlock">
-<label>Access code <input id="code" required minlength="16" maxlength="16" autocomplete="off" autocapitalize="characters"></label>
+<label>Web password <input id="code" type="password" required minlength="8" maxlength="64" autocomplete="current-password" autocapitalize="none"></label>
 <button>Unlock</button>
-<p>Find the code under <strong>Web</strong> on the clock screen.</p>
+<p>Find the initial setup password under <strong>Web</strong> on the clock.</p>
 </form>
 <output id="message" aria-live="polite"></output>
 <div id="controls" hidden>
+<nav aria-label="Settings sections"><a href="#clock-display">Clock display</a>
+<a href="#alarms-timer">Alarm and timer</a>
+<a href="#environment">Environment</a>
+<a href="#device">Device</a></nav>
+<section id="clock-display">
+<h2>Clock display</h2>
 <form id="display">
-<h2>Display</h2>
+<h3>Brightness and time format</h3>
 <label>Brightness <select id="brightness"><option value="15">15%</option><option value="65">65%</option><option value="100">100%</option></select></label>
 <label><input id="twelve" type="checkbox"> 12-hour time</label>
 <button>Save display</button>
 </form>
+<form id="autoLight">
+<h3>Automatic dimming</h3>
+<p id="lighting"></p>
+<label><input id="autoLightEnabled" type="checkbox"> Use the onboard light sensor</label>
+<button>Save dimming</button>
+<button type="button" id="captureDark">Capture dark</button>
+<button type="button" id="captureBright">Capture bright</button>
+<p>Wait for the reading to settle under each lighting condition before capturing it.</p>
+</form>
+<form id="digitColors">
+<h3>Clock digit colors</h3>
+<label>All digits <input id="allDigits" type="color" value="#edf6f4"></label>
+<button type="button" id="saveAllDigits">Save all digits</button>
+<h4>Individual digits</h4>
+<label>Hour tens <input id="hourTens" type="color"></label>
+<label>Hour ones <input id="hourOnes" type="color"></label>
+<label>Minute tens <input id="minuteTens" type="color"></label>
+<label>Minute ones <input id="minuteOnes" type="color"></label>
+<button>Save individual colors</button>
+</form>
+</section>
+<section id="alarms-timer">
+<h2>Alarm and timer</h2>
 <form id="alarm">
-<h2>Daily alarm</h2>
+<h3>Daily alarm</h3>
 <label>Alarm time <input id="alarmTime" type="time" required></label>
 <label><input id="enabled" type="checkbox"> Enable daily alarm</label>
 <label><input id="sound" type="checkbox"> Enable speaker for alerts</label>
@@ -30,15 +60,8 @@
 <button type="button" id="test">Test alarm</button>
 <button type="button" id="stop">Stop alert</button>
 </form>
-<form id="weather">
-<h2>Outdoor temperature</h2>
-<p id="outdoor"></p>
-<label>US ZIP code <input id="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>
-<button>Save location</button>
-<p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</small></p>
-</form>
 <form id="timer">
-<h2>Countdown timer</h2>
+<h3>Countdown timer</h3>
 <p id="remaining"></p>
 <label>Minutes <input id="minutes" type="number" min="0" max="99" value="5" required></label>
 <label>Seconds <input id="seconds" type="number" min="0" max="59" value="0" required></label>
@@ -46,6 +69,50 @@
 <button type="button" id="pause">Pause</button>
 <button type="button" id="cancel">Cancel</button>
 </form>
+</section>
+<section id="environment">
+<h2>Environment</h2>
+<form id="indoor">
+<h3>Indoor temperature and humidity</h3>
+<p id="indoorReading"></p>
+<label>Sensor <select id="indoorModel">
+<option value="off">Off</option>
+<option value="dht11">DHT11</option>
+<option value="dht22">DHT22</option>
+</select></label>
+<button>Save sensor</button>
+</form>
+<form id="weather">
+<h3>Outdoor temperature</h3>
+<p id="outdoor"></p>
+<label>US ZIP code <input id="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>
+<button>Save location</button>
+<p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</small></p>
+</form>
+</section>
+<section id="device">
+<h2>Device</h2>
+<form id="hostnameForm">
+<h3>Hostname</h3>
+<label>Device hostname <input id="hostname" required maxlength="30" autocapitalize="none" spellcheck="false"></label>
+<button>Save hostname and restart</button>
+<p>Use letters, digits, or hyphens. After restart, check the Web screen for the address.</p>
+</form>
+<form id="passwordForm">
+<h3>Web password</h3>
+<label>New password <input id="newPassword" type="password" required minlength="8" maxlength="64" autocomplete="new-password"></label>
+<label>Confirm new password <input id="confirmPassword" type="password" required minlength="8" maxlength="64" autocomplete="new-password"></label>
+<button>Change password</button>
+<p>Use 8–64 printable ASCII characters without spaces. The clock hides the setup password after you change it.</p>
+</form>
+<form id="firmwareUpdate">
+<h3>Firmware update</h3>
+<label>Clock application image <input id="firmwareFile" type="file" accept=".bin,application/octet-stream" required></label>
+<button>Upload and restart</button>
+<p>Use the application .bin from the clock build. Keep the clock powered during the update.</p>
+<output id="firmwareMessage" aria-live="polite"></output>
+</form>
+</section>
 <button id="lock">Lock settings</button>
 </div>
 </main>
@@ -54,6 +121,8 @@ const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
 let version = 0;
+const hexColor = value => '#' + value.toString(16).padStart(6, '0');
+const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
 function lock(message = '') {
@@ -74,7 +143,7 @@ async function api(path, data) {
     headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(path, options);
-  if (response.status === 401) lock('Check the code on the clock.');
+  if (response.status === 401) lock('Incorrect web password.');
   if (!response.ok) throw Error(await response.text());
   return response;
 }
@@ -83,13 +152,27 @@ async function refresh(all = false) {
   const state = await (await api('/api/status')).json();
   if (requestVersion !== version) return;
   if (all) {
+    $('hostname').value = state.hostname;
     $('brightness').value = state.brightness;
+    $('autoLightEnabled').checked = state.auto_light;
     $('twelve').checked = state.twelve_hour;
+    digitInputs.forEach((id, index) => {
+      $(id).value = hexColor(state.digit_colors[index]);
+    });
+    if (state.digit_colors.every(color => color === state.digit_colors[0])) {
+      $('allDigits').value = hexColor(state.digit_colors[0]);
+    }
     $('alarmTime').value = time(state.alarm[0]);
     $('enabled').checked = state.alarm[1];
     $('sound').checked = state.alarm[2];
     $('zip').value = state.zip;
+    $('indoorModel').value = state.indoor_model;
   }
+  $('lighting').textContent = state.light_status + ' · Backlight ' + state.applied_brightness + '%' +
+    (state.light_raw === null ? '' : ' · Sensor ' + state.light_raw);
+  $('captureDark').disabled = $('captureBright').disabled = state.light_raw === null;
+  $('indoorReading').textContent = state.indoor === null ? state.indoor_status :
+    state.indoor[0] + ' °F · ' + state.indoor[1] + '% RH';
   $('outdoor').textContent = state.temperature === null ? state.weather :
     state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
   $('remaining').textContent = state.timer_done ? 'Timer done' : state.timer[0] + ' · ' + time(state.timer[1]);
@@ -112,32 +195,93 @@ function submit(id, data) {
     send(data());
   };
 }
-function send(data) {
+function send(data, afterSave) {
   return run(async () => {
     const response = await api('/api/control', data);
     await refresh();
+    if (afterSave) afterSave();
     $('message').textContent = await response.text();
   });
 }
 $('unlock').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    access = $('code').value.trim().toUpperCase();
+    access = $('code').value;
     await refresh(true);
     if (access) sessionStorage.setItem('clockCode', access);
     $('message').textContent = '';
   });
 };
 submit('display', () => ({action:'display', brightness:+$('brightness').value, twelve_hour:$('twelve').checked}));
+submit('autoLight', () => ({action:'auto_light', enabled:$('autoLightEnabled').checked}));
+$('captureDark').onclick = () => send({action:'capture_light', bright:false});
+$('captureBright').onclick = () => send({action:'capture_light', bright:true});
+submit('digitColors', () => ({
+  action: 'digit_colors',
+  colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16))
+}));
+$('saveAllDigits').onclick = () => {
+  const color = $('allDigits').value;
+  send({action: 'digit_colors', colors: Array(4).fill(parseInt(color.slice(1), 16))}, () => {
+    for (const id of digitInputs) $(id).value = color;
+  });
+};
 submit('alarm', () => {
   const [hour, minute] = $('alarmTime').value.split(':').map(Number);
   return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked};
 });
+submit('indoor', () => ({action:'indoor', model:$('indoorModel').value}));
 submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
 submit('timer', () => ({action:'timer_start', seconds:+$('minutes').value*60 + +$('seconds').value}));
 for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
   $(id).onclick = () => send({action});
 }
+$('hostnameForm').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    await api('/api/control', {action:'hostname', hostname:$('hostname').value});
+    $('message').textContent = 'Hostname saved. The clock is restarting. Check its Web screen for the new address.';
+  });
+};
+$('passwordForm').onsubmit = event => {
+  event.preventDefault();
+  const password = $('newPassword').value;
+  if (password !== $('confirmPassword').value) {
+    $('message').textContent = 'The passwords do not match.';
+    return;
+  }
+  run(async () => {
+    await api('/api/control', {action:'change_password', password});
+    access = password;
+    sessionStorage.setItem('clockCode', password);
+    $('newPassword').value = '';
+    $('confirmPassword').value = '';
+    $('message').textContent = 'Password changed.';
+  });
+};
+$('firmwareUpdate').onsubmit = event => {
+  event.preventDefault();
+  const file = $('firmwareFile').files[0];
+  if (!file) return;
+  run(async () => {
+    $('firmwareMessage').textContent = 'Uploading firmware…';
+    try {
+      const response = await fetch('/api/firmware', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {'X-Clock-Code': access, 'Content-Type': 'application/octet-stream'},
+        body: file
+      });
+      const message = await response.text();
+      if (response.status === 401) lock('Incorrect web password.');
+      if (!response.ok) throw Error(message);
+      $('firmwareMessage').textContent = message;
+      $('firmwareFile').value = '';
+    } catch (error) {
+      $('firmwareMessage').textContent = error.message;
+    }
+  });
+};
 $('lock').onclick = () => lock();
 if (access) run(() => refresh(true));
 setInterval(() => {

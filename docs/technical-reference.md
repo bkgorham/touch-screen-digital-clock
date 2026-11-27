@@ -2,7 +2,7 @@
 
 ## Hardware
 
-The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI9341 LCD and XPT2046 resistive touch. The [manufacturer datasheet](hardware/ESP32-2432S028R-datasheet.pdf) identifies the board and its connectors. The [manufacturer schematic](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf) shows the electrical connections.
+The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI9341 LCD and XPT2046 resistive touch. The [manufacturer datasheet](hardware/ESP32-2432S028R-datasheet.pdf) identifies the board and its connectors. The [manufacturer schematic](hardware/ESP32-2432S028R-schematic.pdf) shows the electrical connections.
 
 | Function | Firmware pin assignment |
 | --- | --- |
@@ -10,29 +10,52 @@ The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI
 | LCD backlight | GPIO21, LEDC channel 0 |
 | Touch SPI | CLK GPIO25, MOSI GPIO32, MISO GPIO39, CS GPIO33 |
 | Speaker amplifier input | GPIO26, LEDC channel 2 |
-| Onboard photoresistor | GPIO34, reserved for future use |
+| Optional indoor temperature and humidity | CN1 GPIO27, DHT11 or DHT22 |
+| Onboard photoresistor | GPIO34, ADC1, automatic dimming |
 
 ### Speaker
 
 With USB power disconnected, plug a passive speaker rated for your board revision into the two-pin **SPK / P4** output marked **Speak** in the datasheet. The onboard amplifier drives both pins. Keep both speaker terminals isolated from ground. The firmware sends a 2.5 kHz PWM tone to the amplifier input. The speaker and backlight use separate LEDC timers so tone frequency changes keep the backlight PWM independent.
 
-### Datasheet provenance
+### Indoor sensor
 
-The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The project's software license does not apply to that PDF.
+Use a DHT11 or DHT22 rated for 3.3 V. Disconnect USB power while wiring. The documented V0.1 CN1 is a 4-pin, 1.25 mm-pitch PicoBlade-compatible connector with 3.3 V, GPIO27, and ground. Check the pitch across the first and fourth contacts. Their centers are 3.75 mm apart at 1.25 mm pitch and 3.0 mm apart on a JST SH connector. [Board connector reference](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/PINS.md#connector-types) Confirm the connector signals for your revision before attaching the sensor.
+
+| Sensor signal | CN1 |
+| --- | --- |
+| VCC or + | 3.3 V |
+| DATA or S | GPIO27 |
+| GND or − | GND |
+
+On either bare four-pin sensor, with the grille facing you and the pins down, the order from left to right is VCC, DATA, unused, GND. Follow the labels on a three-pin breakout. V0.1 has a 10 kΩ pull-up from GPIO27 to 3.3 V. Use short leads and start with that pull-up. In an enclosure, mount the sensor near a vent in a pocket separated from the warm ESP32 and backlight. [DHT wiring guide](https://learn.adafruit.com/dht/connecting-to-a-dhtxx-sensor)
+
+### Ambient light
+
+The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The light reading is relative and uncalibrated in lux.
+
+Give the onboard photoresistor an opening or a clear light pipe to the room. An opaque divider helps keep the display backlight out of that path.
+
+### Hardware document sources
+
+The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The sensor documentation includes Aosong's [DHT11 datasheet](hardware/DHT11-datasheet.pdf) from the [Electrónicos Caldas mirror](https://www.electronicoscaldas.com/datasheet/DHT11_Aosong.pdf) and [DHT22/AM2302 datasheet](hardware/DHT22-datasheet.pdf) from the [Adafruit mirror](https://cdn-shop.adafruit.com/datasheets/Digital%20humidity%20and%20temperature%20sensor%20AM2302.pdf). The project's software license does not apply to these PDFs.
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 2-bit indexed framebuffer. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors and four configurable digit colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
 The clock starts SNTP after the network interface comes up. Time is formatted using ESP-IDF's POSIX timezone rules. The build defaults to US Eastern time with daylight saving. Set the `CLOCK_TZ` environment variable at build time to select another POSIX rule, such as `UTC0`. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. OTA and alternate LCD profiles are pending.
+The alarm matches the local hour and minute once per day. Its visual banner lasts 30 seconds. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
 
-The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock.
+The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the device hostname and IP address. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address.
+
+On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the network connection uses local HTTP. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
 With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
+
+The indoor sensor is disabled by default. The saved web setting selects the start pulse and decoder. Both models share open-drain GPIO27, bounded pulse capture, and checksum validation. The clock reads about every ten seconds and removes the last reading if reception fails. Indoor readings work independently of Wi-Fi after the model is saved.
 
 The countdown uses a monotonic deadline, so network time changes do not change its duration. Pause stores the remaining duration and resume creates a fresh deadline. Countdown state is held in memory. Completion uses the existing alert tone and a separate timer banner.
 
@@ -94,13 +117,16 @@ cd touch-screen-digital-clock/firmware/rust
 From `firmware/rust`, set a build output path without spaces **before** running Cargo. This also works from a checkout whose name contains spaces, such as `Touch Screen Digital Clock`.
 
 ```sh
-export CARGO_TARGET_DIR=/tmp/touch-clock-build
+export CARGO_TARGET_DIR=/tmp/touch-clock-ota-build
+export ESP_IDF_TOOLS_INSTALL_DIR=custom:/tmp/.embuild/espressif
 cargo build --release --locked
 ```
 
-The first build downloads ESP-IDF 5.4.2 and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
+The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. If the ESP-IDF tools path also contains spaces, set `ESP_IDF_TOOLS_INSTALL_DIR` to `custom:/absolute/path/without-spaces` before building.
 
-### 4. Flash over USB and verify boot
+### 4. Install the OTA layout over USB and verify boot
+
+Use this USB step for a new board or a one-time upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from a previous Rust build. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
 
 Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
@@ -109,10 +135,29 @@ build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to bui
 espflash flash --monitor --flash-size 4mb \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
+  --erase-parts otadata --target-app-partition ota_0 \
   "$build_dir/touch-screen-digital-clock"
 ```
 
 Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password there and check that the displayed time updates after synchronization. Press **Ctrl+C** to leave the serial monitor.
+
+## Build an OTA update file
+
+After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-ota.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
+
+```sh
+build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
+mkdir -p target/ota
+espflash save-image --chip esp32 --flash-size 4mb \
+  --bootloader "$build_dir/bootloader.bin" \
+  --partition-table "$build_dir/partition-table.bin" \
+  --target-app-partition ota_0 \
+  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-ota.bin
+```
+
+The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot, verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted.
+
+The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. An OTA boot is confirmed after initial hardware setup and at least three successful LCD refreshes over at least three seconds. A reset before confirmation allows the rollback-enabled bootloader to select the previous valid application. Internet access is unnecessary for the startup check. USB remains available for recovery. [ESP-IDF OTA and rollback](https://docs.espressif.com/projects/esp-idf/en/v5.4/esp32/api-reference/system/ota.html)
 
 ## Physical acceptance checks
 
@@ -123,8 +168,18 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection.
 6. Verify the brightness and time-format controls, scheduled alarm, visual test, speaker test, tap-to-dismiss, and settings restoration after reboot.
 
-7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Check that the clock reflects the changes.
+7. Open **Web**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
 8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
+
+10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
+
+11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
+
+12. Upgrade a single-slot Rust build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
+13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
+
+14. Confirm that a new installation shows an eight-character setup password. Change it in the website, verify that the old password is rejected and the display no longer shows it, then reboot and verify the new password still works.
+15. Put two clocks on the same network and confirm that their default hostnames differ. Rename one clock and verify the new DHCP and mDNS hostname after restart. Use the displayed IP address to verify access from a client without mDNS.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

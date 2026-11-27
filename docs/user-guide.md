@@ -4,7 +4,7 @@ This guide applies to the clock firmware preview on the `rust-port` branch.
 
 ## Flash the prebuilt Rust image on macOS
 
-These steps install Rust preview `0.2.0-alpha.5` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps when updating an existing Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
+These steps install Rust preview `0.2.0-alpha.11` on the original micro-USB ESP32-2432S028R. The local factory image is `firmware/rust/target/touch-clock-0.2.0-alpha.11-factory.bin` in the Touch Screen Digital Clock checkout. If your checkout has no local image, follow [Build and flash from source](technical-reference.md#build-and-flash-from-source). Use those steps for the one-time USB migration from an older Rust installation to preserve saved settings. Writing the merged factory image clears the settings partition.
 
 1. Connect the board with a USB data cable. In Terminal, run `ls /dev/cu.*` and identify the new port. If you are unsure which appeared, compare the list with the board unplugged.
 2. Replace `/dev/cu.usbserial-XXXX` with your board's port. The command below uses `esptool` from the existing Digital Clock Project Python environment. If yours is installed elsewhere, use that environment's Python executable.
@@ -15,7 +15,7 @@ These steps install Rust preview `0.2.0-alpha.5` on the original micro-USB ESP32
    "$HOME/Documents/ChatGPT/Digital Clock Project/.venv/bin/python" \
      -m esptool --chip esp32 --port "$PORT" \
      write-flash 0x0 \
-     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.5-factory.bin"
+     "$HOME/Documents/ChatGPT/Touch Screen Digital Clock/firmware/rust/target/touch-clock-0.2.0-alpha.11-factory.bin"
    ```
 
 3. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the Wi-Fi setup steps below. If you are switching from ESPHome, enter your Wi-Fi and alarm settings again.
@@ -51,9 +51,35 @@ The keyboard accepts printable ASCII. It supports open networks and compatible W
 
 ## Open the settings website
 
-After connecting the clock to Wi-Fi, tap **Web** on the clock. On a phone or computer on the same network, open the HTTP address shown and enter the access code from the display. The code changes when the clock restarts. The site uses local HTTP, so use it on a trusted network.
+After connecting to Wi-Fi, tap **Web** on the clock. Open the displayed hostname or IP address from a phone or computer on the same network. Use the IP address if the hostname does not resolve. The first time, enter the **eight-character setup password** displayed on the clock. The firmware version appears on the clock and website. Use the site on a trusted local network.
 
-The site lets you change brightness and the time format, set and test the alarm, configure outdoor temperature, and control the countdown timer. Use the clock screen for Wi-Fi credentials.
+If **Clock digit colors** or **Indoor temperature and humidity** is missing after unlocking, check the version and open the address shown on the clock. Update over USB with [Build and flash from source](technical-reference.md#build-and-flash-from-source), then reload the page.
+
+The website groups settings under **Clock display**, **Alarm and timer**, **Environment**, and **Device**. Use the clock screen for Wi-Fi credentials.
+
+### Change the web password or hostname
+
+- Under **Device → Web password**, enter the new password twice and select **Change password**. Use 8–64 printable ASCII characters without spaces. The new password is case-sensitive, takes effect immediately, and stays saved across restarts. The clock stops displaying the setup password.
+- Under **Device → Hostname**, enter a name such as `kitchen-clock` and select **Save hostname and restart**. Each clock starts with a unique name based on its Wi-Fi MAC address. After restart, tap **Web** for the new hostname and IP address.
+
+## Set up automatic dimming
+
+1. Open **Automatic dimming** on the settings website.
+2. Put the clock in the darkest lighting you expect. Wait about two seconds for the displayed reading to settle, then select **Capture dark**.
+3. Expose the sensor to the brightest room lighting you expect. Wait for the reading to settle, then select **Capture bright**.
+4. Check **Use the onboard light sensor** and select **Save dimming**.
+
+The clock saves both readings and gradually adjusts the backlight between 15% and 100%. If the two readings are too close, capture them again with a larger change in lighting. Tap **Light** on the clock to turn off automatic dimming and cycle the manual brightness.
+
+## Change the clock digit colors
+
+In the settings website, open **Clock digit colors**. Choose **All digits** and select **Save all digits** to apply one color across the clock. To set each position separately, use the hour and minute pickers and select **Save individual colors**. The clock remembers the colors after restart.
+
+## Show indoor temperature and humidity
+
+Connect a 3.3 V-rated DHT11 or DHT22 to the clock's CN1 connector using the [indoor sensor wiring](technical-reference.md#indoor-sensor). After connecting to Wi-Fi, open **Web** and go to **Indoor temperature and humidity**. Select the actual sensor model and choose **Save sensor**.
+
+The clock and website show indoor temperature in °F and relative humidity in % after the first valid reading. The display uses **In** and **Out** when both indoor and outdoor readings are available. Select **Off** if you remove the sensor. The selected model is saved across restarts, and indoor measurements continue while the clock is offline.
 
 ## Show outdoor temperature
 
@@ -65,4 +91,13 @@ Tap **Timer** on the clock or open **Countdown timer** on the website. Set a dur
 
 When the countdown ends, the clock displays **Timer done**. If the speaker is enabled, the clock also plays the alert tone. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
 
-Firmware updates use USB. A cold restart requires another network time sync.
+## Update firmware over Wi-Fi
+
+The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). That procedure keeps saved settings from an existing Rust installation.
+
+1. On the clock, tap **Web**, open the displayed address, and unlock it.
+2. Under **Firmware update**, choose the [clock application .bin](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
+3. Select **Upload and restart**. Keep the clock powered until it restarts.
+4. Reload the settings page and check the new firmware version. Use your saved web password again if prompted.
+
+A cold restart requires another network time sync.

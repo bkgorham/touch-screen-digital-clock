@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added a persistent eight-character setup password, a changeable web password, unique configurable hostnames, and grouped settings in `0.2.0-alpha.11`.
+- Added authenticated Wi-Fi firmware uploads, a two-slot USB migration that preserves NVS, and bootloader rollback in `0.2.0-alpha.10`.
+- Added a dedicated all-digits color picker, displayed the firmware version on the Web screen and settings page, and clarified the CN1 connector in `0.2.0-alpha.9`.
+- Added optional automatic dimming with saved dark and bright reference readings, and archived the DHT11 and DHT22 datasheets in `0.2.0-alpha.8`.
+- Added selectable DHT11 and DHT22 indoor temperature and humidity on GPIO27 in `0.2.0-alpha.7`.
+- Archived the ESP32-2432S028R board schematic in the hardware documentation.
+- Added persistent, individually configurable clock digit colors to the settings website in `0.2.0-alpha.6`.
 - Added the local settings website, outdoor temperature by US ZIP code, and a countdown timer in `0.2.0-alpha.5`.
 - Added first-run touchscreen calibration with four targets, saved per board, and recalibration by holding touch during reset in `0.2.0-alpha.4`.
 - Updated touch sampling and matched the horizontal touch axis to the corrected LCD orientation in `0.2.0-alpha.3`.
