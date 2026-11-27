@@ -2,7 +2,7 @@
 
 ## Hardware
 
-The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI9341 LCD and XPT2046 resistive touch. The [manufacturer datasheet](hardware/ESP32-2432S028R-datasheet.pdf) identifies the board and its connectors. The [manufacturer schematic](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf) shows the electrical connections.
+The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI9341 LCD and XPT2046 resistive touch. The [manufacturer datasheet](hardware/ESP32-2432S028R-datasheet.pdf) identifies the board and its connectors. The [manufacturer schematic](hardware/ESP32-2432S028R-schematic.pdf) shows the electrical connections.
 
 | Function | Firmware pin assignment |
 | --- | --- |
@@ -10,15 +10,28 @@ The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI
 | LCD backlight | GPIO21, LEDC channel 0 |
 | Touch SPI | CLK GPIO25, MOSI GPIO32, MISO GPIO39, CS GPIO33 |
 | Speaker amplifier input | GPIO26, LEDC channel 2 |
+| Optional indoor temperature and humidity | CN1 GPIO27, DHT11 or DHT22 |
 | Onboard photoresistor | GPIO34, reserved for future use |
 
 ### Speaker
 
 With USB power disconnected, plug a passive speaker rated for your board revision into the two-pin **SPK / P4** output marked **Speak** in the datasheet. The onboard amplifier drives both pins. Keep both speaker terminals isolated from ground. The firmware sends a 2.5 kHz PWM tone to the amplifier input. The speaker and backlight use separate LEDC timers so tone frequency changes keep the backlight PWM independent.
 
-### Datasheet provenance
+### Indoor sensor
 
-The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The project's software license does not apply to that PDF.
+Use a DHT11 or DHT22 rated for 3.3 V. Disconnect USB power while wiring. On the V0.1 board, CN1 exposes 3.3 V, GPIO27, and ground. Confirm the connector signals for your revision before attaching the sensor.
+
+| Sensor signal | CN1 |
+| --- | --- |
+| VCC or + | 3.3 V |
+| DATA or S | GPIO27 |
+| GND or − | GND |
+
+On either bare four-pin sensor, with the grille facing you and the pins down, the order from left to right is VCC, DATA, unused, GND. Follow the labels on a three-pin breakout. V0.1 has a 10 kΩ pull-up from GPIO27 to 3.3 V. Use short leads and start with that pull-up. In an enclosure, mount the sensor near a vent in a pocket separated from the warm ESP32 and backlight. [DHT wiring guide](https://learn.adafruit.com/dht/connecting-to-a-dhtxx-sensor)
+
+### Hardware document sources
+
+The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The project's software license does not apply to either PDF.
 
 ## Firmware behavior
 
@@ -33,6 +46,8 @@ The alarm matches the local hour and minute once per day. Its visual banner last
 The settings website is served by ESP-IDF over local HTTP when the station has an IP address and the clock has saved Wi-Fi credentials. The **Web** screen shows the address and a randomly generated per-boot access code. Status and control requests require that code. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. Digit colors are saved together in NVS as four 24-bit RGB values and converted to RGB565 for rendering. The colon and interface use the standard colors.
 
 With a ZIP code configured, a background worker waits for network time, resolves the US ZIP through [Zippopotam.us](https://www.zippopotam.us/), and requests `current=temperature_2m` in Fahrenheit from [Open-Meteo](https://open-meteo.com/en/docs). HTTPS uses the ESP-IDF certificate bundle. The clock refreshes about every 15 minutes, retries errors after five minutes, and drops a reading after 30 minutes without an update. The ZIP is stored in NVS.
+
+The indoor sensor is disabled by default. The saved web setting selects the start pulse and decoder. Both models share open-drain GPIO27, bounded pulse capture, and checksum validation. The clock reads about every ten seconds and removes the last reading if reception fails. Indoor readings work independently of Wi-Fi after the model is saved.
 
 The countdown uses a monotonic deadline, so network time changes do not change its duration. Pause stores the remaining duration and resume creates a fresh deadline. Countdown state is held in memory. Completion uses the existing alert tone and a separate timer banner.
 
@@ -126,5 +141,7 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 7. Open **Web**, load the displayed address, and verify that the wrong access code is rejected. Enter the correct code and change brightness and alarm settings. Set four distinct digit colors and confirm the clock reflects the changes and restores them after reboot.
 8. Set a valid ZIP code and confirm that a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
+
+10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

@@ -23,6 +23,9 @@ pub(crate) struct Status {
     pub zip: String,
     pub temperature: Option<i32>,
     pub weather: &'static str,
+    pub indoor_model: &'static str,
+    pub indoor_status: &'static str,
+    pub indoor: Option<(i32, u16)>,
     pub timer: (&'static str, u32),
     pub timer_done: bool,
 }
@@ -44,6 +47,9 @@ pub(crate) enum Command {
     },
     TestAlarm,
     Dismiss,
+    Indoor {
+        model: String,
+    },
     Weather {
         zip: String,
     },

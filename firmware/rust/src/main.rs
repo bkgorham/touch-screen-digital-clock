@@ -1,5 +1,6 @@
 mod alarm;
 mod calibration;
+mod indoor;
 mod setup;
 mod timer;
 mod weather;
@@ -47,6 +48,7 @@ use mipidsi::{
 
 use alarm::Alarm;
 use calibration::{Calibration, Coordinates, TARGETS};
+use indoor::{Indoor, Model};
 use setup::{key, label, Action, Setup};
 use timer::Timer;
 use weather::Weather;
@@ -66,6 +68,7 @@ const DIGIT_COLORS_KEY: &str = "digit-colors";
 const DEFAULT_DIGIT_COLORS: [u32; 4] = [0xedf6f4; 4];
 const WIFI_KEY: &str = "station";
 const BRIGHTNESS: [u32; 3] = [15, 65, 100];
+const INDOOR_MODEL_KEY: &str = "indoor-model";
 const ZIP_KEY: &str = "weather-zip";
 const CLOCK_BUTTONS: [(i32, u32); 6] = [
     (10, 49),
@@ -387,6 +390,7 @@ fn draw_clock(
     local: Option<&libc::tm>,
     twelve_hour: bool,
     temperature: Option<i32>,
+    indoor: Option<indoor::Reading>,
     wifi_connected: bool,
     alert: Option<&str>,
 ) {
@@ -445,17 +449,20 @@ fn draw_clock(
         .unwrap();
     }
     canvas.scale = 1;
-    if let Some(temperature) = temperature {
-        label(
-            canvas,
-            160,
-            177,
-            &format!("Outside {temperature} F"),
-            FOREGROUND,
-            true,
-        );
-    } else if !wifi_connected {
-        label(canvas, 160, 177, "Wi-Fi disconnected", FOREGROUND, false);
+    let conditions = match (indoor, temperature) {
+        (Some(room), Some(outside)) => format!(
+            "In {} F  {}%  |  Out {} F",
+            room.fahrenheit(),
+            room.humidity(),
+            outside
+        ),
+        (Some(room), None) => format!("Inside {} F  {}% RH", room.fahrenheit(), room.humidity()),
+        (None, Some(outside)) => format!("Outside {outside} F"),
+        (None, None) if !wifi_connected => "Wi-Fi disconnected".into(),
+        _ => String::new(),
+    };
+    if !conditions.is_empty() {
+        label(canvas, 160, 177, &conditions, FOREGROUND, true);
     }
     if let Some(alert) = alert {
         key(canvas, 10, 191, 300, 40, alert, ACCENT);
@@ -522,6 +529,12 @@ fn main() -> Result<()> {
     let mut sntp = None;
 
     let pins = peripherals.pins;
+    let mut indoor_model = [0; 6];
+    let model = nvs
+        .get_str(INDOOR_MODEL_KEY, &mut indoor_model)?
+        .and_then(Model::parse)
+        .unwrap_or_default();
+    let mut indoor = Indoor::new(pins.gpio27, model)?;
     let lcd_spi = SpiDeviceDriver::new_single(
         peripherals.spi2,
         pins.gpio14,
@@ -764,6 +777,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        indoor.tick();
         weather.tick(configured && online && local.is_some());
         if configured && online {
             if web_server.is_none()
@@ -831,6 +845,12 @@ fn main() -> Result<()> {
                     Command::Dismiss => alarm
                         .dismiss(&mut speaker)
                         .map_err(|_| "Could not stop alert.")?,
+                    Command::Indoor { model } => {
+                        let model = Model::parse(&model).ok_or("Select Off, DHT11, or DHT22.")?;
+                        nvs.set_str(INDOOR_MODEL_KEY, model.name())
+                            .map_err(|_| "Could not save sensor model.")?;
+                        indoor.set_model(model);
+                    }
                     Command::Weather { zip } => {
                         if !weather::valid_zip(&zip) {
                             return Err("Enter a five-digit US ZIP code or clear the field.");
@@ -868,6 +888,11 @@ fn main() -> Result<()> {
             snapshot.zip.clone_from(&weather.zip);
             snapshot.temperature = weather.temperature;
             snapshot.weather = weather.status;
+            snapshot.indoor_model = indoor.model().name();
+            snapshot.indoor_status = indoor.status();
+            snapshot.indoor = indoor
+                .reading()
+                .map(|reading| (reading.fahrenheit(), reading.humidity()));
             snapshot.timer = timer.state();
             snapshot.timer_done = timer_alert && alarm.ringing();
         }
@@ -887,6 +912,7 @@ fn main() -> Result<()> {
                     local.as_ref(),
                     twelve_hour,
                     weather.temperature,
+                    indoor.reading(),
                     online,
                     Some(text),
                 );
@@ -913,6 +939,7 @@ fn main() -> Result<()> {
                     local.as_ref(),
                     twelve_hour,
                     weather.temperature,
+                    indoor.reading(),
                     online,
                     None,
                 );

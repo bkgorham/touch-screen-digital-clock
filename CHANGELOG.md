@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added selectable DHT11 and DHT22 indoor temperature and humidity on GPIO27 in `0.2.0-alpha.7`.
+- Archived the ESP32-2432S028R board schematic in the hardware documentation.
 - Added persistent, individually configurable clock digit colors to the settings website in `0.2.0-alpha.6`.
 - Added the local settings website, outdoor temperature by US ZIP code, and a countdown timer in `0.2.0-alpha.5`.
 - Added first-run touchscreen calibration with four targets, saved per board, and recalibration by holding touch during reset in `0.2.0-alpha.4`.

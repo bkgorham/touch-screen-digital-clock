@@ -39,6 +39,16 @@
 <button type="button" id="test">Test alarm</button>
 <button type="button" id="stop">Stop alert</button>
 </form>
+<form id="indoor">
+<h2>Indoor temperature and humidity</h2>
+<p id="indoorReading"></p>
+<label>Sensor <select id="indoorModel">
+<option value="off">Off</option>
+<option value="dht11">DHT11</option>
+<option value="dht22">DHT22</option>
+</select></label>
+<button>Save sensor</button>
+</form>
 <form id="weather">
 <h2>Outdoor temperature</h2>
 <p id="outdoor"></p>
@@ -102,7 +112,10 @@ async function refresh(all = false) {
     $('enabled').checked = state.alarm[1];
     $('sound').checked = state.alarm[2];
     $('zip').value = state.zip;
+    $('indoorModel').value = state.indoor_model;
   }
+  $('indoorReading').textContent = state.indoor === null ? state.indoor_status :
+    state.indoor[0] + ' °F · ' + state.indoor[1] + '% RH';
   $('outdoor').textContent = state.temperature === null ? state.weather :
     state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
   $('remaining').textContent = state.timer_done ? 'Timer done' : state.timer[0] + ' · ' + time(state.timer[1]);
@@ -153,6 +166,7 @@ submit('alarm', () => {
   const [hour, minute] = $('alarmTime').value.split(':').map(Number);
   return {action:'alarm', minute:hour*60+minute, enabled:$('enabled').checked, sound:$('sound').checked};
 });
+submit('indoor', () => ({action:'indoor', model:$('indoorModel').value}));
 submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
 submit('timer', () => ({action:'timer_start', seconds:+$('minutes').value*60 + +$('seconds').value}));
 for (const [id, action] of [['test','test_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
