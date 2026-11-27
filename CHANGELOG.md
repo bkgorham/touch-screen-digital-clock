@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added Rust preview `0.2.0-alpha.1` for the original ILI9341/XPT2046 board.
+- Added first-boot Wi-Fi entry on the touchscreen, retry and recovery for saved networks, and a confirmed option to forget Wi-Fi.
+- Added Rust touchscreen controls for brightness, 12/24-hour time, and the daily alarm with optional speaker output.
+- Added separate Rust user and technical guides. Verified the ESP32 release build, flash image size, and Wi-Fi form input on the host. Web controls, OTA, and physical board validation remain pending.
+
 ## 0.1.0 (2026-11-27)
 
 - Ported the standalone Wi-Fi clock to the ESP32-2432S028R LCD and resistive touchscreen.
@@ -11,7 +16,7 @@
 
 ## Versioning and release process
 
-The application version is `esphome.project.version` in [clock.yaml](firmware/standalone/clock.yaml). ESPHome's own version identifies the build tool and is tracked separately in the [build instructions](docs/technical-reference.md#build-and-flash).
+The Rust application version is `package.version` in [Cargo.toml](firmware/rust/Cargo.toml). The ESPHome application version is `esphome.project.version` in [clock.yaml](firmware/standalone/clock.yaml). ESPHome's own version identifies the build tool and is tracked separately in the [build instructions](docs/technical-reference.md#build-and-flash).
 
 1. Add user-visible changes and technical changes that affect installation, hardware, or compatibility under **Unreleased** as they land. Update the relevant guide in the same change.
 2. For a firmware release, bump the application version. Use a patch for fixes, a minor version for new features, and the next major version for breaking changes after 1.0. Before 1.0, document breaking changes in the next minor version.
