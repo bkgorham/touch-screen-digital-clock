@@ -1,6 +1,7 @@
 mod alarm;
 mod ambient;
 mod calibration;
+mod factory;
 mod identity;
 mod indoor;
 mod reconnect;
@@ -480,12 +481,57 @@ fn draw_clock(
         key(canvas, 10, 191, 300, 40, alert, ACCENT);
         return;
     }
-    let format = if twelve_hour { "24h" } else { "12h" };
     for ((x, width), name) in CLOCK_BUTTONS
         .into_iter()
-        .zip(["Light", format, "Alarm", "Timer", "Wi-Fi", "Web"])
+        .zip(["Light", "Alarm", "Timer", "Wi-Fi", "Web", "Reset"])
     {
         key(canvas, x, 191, width, 40, name, KEY);
+    }
+}
+
+fn draw_factory_reset(canvas: &mut Canvas, error: Option<&str>) {
+    canvas.reset(BACKGROUND);
+    label(canvas, 160, 39, "Factory reset?", ACCENT, true);
+    label(
+        canvas,
+        160,
+        79,
+        "Clears Wi-Fi, web password, and hostname",
+        FOREGROUND,
+        false,
+    );
+    label(
+        canvas,
+        160,
+        102,
+        "Clears calibration and clock settings",
+        FOREGROUND,
+        false,
+    );
+    label(
+        canvas,
+        160,
+        125,
+        "The clock restarts into first-run setup",
+        FOREGROUND,
+        false,
+    );
+    if let Some(message) = error {
+        label(canvas, 160, 165, message, ACCENT, true);
+    }
+    for ((x, width), title, color) in [
+        (factory::CANCEL, "Cancel", KEY),
+        (factory::ERASE, "Erase settings", ACCENT),
+    ] {
+        key(
+            canvas,
+            x,
+            factory::BUTTON_Y,
+            width,
+            factory::BUTTON_HEIGHT,
+            title,
+            color,
+        );
     }
 }
 
@@ -553,7 +599,7 @@ fn main() -> Result<()> {
     let peripherals = Peripherals::take()?;
     let event_loop = EspSystemEventLoop::take()?;
     let nvs_partition = EspDefaultNvsPartition::take()?;
-    let mut nvs = EspDefaultNvs::new(nvs_partition, "touch-clock", true)?;
+    let mut nvs = EspDefaultNvs::new(nvs_partition, factory::SETTINGS_NAMESPACE.to_str()?, true)?;
     // The application commits credentials only after a successful connection.
     let mut wifi = BlockingWifi::wrap(
         EspWifi::new(peripherals.modem, event_loop.clone(), None)?,
@@ -636,6 +682,8 @@ fn main() -> Result<()> {
     let mut timer_menu = false;
     let mut timer_alert = false;
     let mut web_menu = false;
+    let mut reset_menu = false;
+    let mut reset_error = None;
     let mut zip_buffer = [0; 6];
     let zip = nvs
         .get_str(ZIP_KEY, &mut zip_buffer)?
@@ -646,6 +694,7 @@ fn main() -> Result<()> {
     let status = Arc::new(Mutex::new(Status::default()));
     let mut web_server = None;
     let reboot_requested = Arc::new(AtomicBool::new(false));
+    let maintenance = Arc::new(Mutex::new(()));
     let mut reboot_started = None;
     let mut web_retry = None;
     let mut brightness = nvs
@@ -744,6 +793,33 @@ fn main() -> Result<()> {
                 } else if timer_menu {
                     timer_menu = !timer.tap(x, y);
                     redraw = true;
+                } else if reset_menu {
+                    match factory::hit(x, y) {
+                        Some(factory::Action::Cancel) => {
+                            reset_menu = false;
+                            reset_error = None;
+                            redraw = true;
+                        }
+                        Some(factory::Action::Erase) => {
+                            reset_error = Some(if let Ok(_guard) = maintenance.try_lock() {
+                                if verify_boot || reboot_requested.load(Ordering::Acquire) {
+                                    "Wait for the firmware restart"
+                                } else {
+                                    match factory::erase_settings() {
+                                        Ok(()) => esp_idf_svc::hal::reset::restart(),
+                                        Err(error) => {
+                                            log::warn!("Factory reset failed: {error}");
+                                            "Could not erase settings"
+                                        }
+                                    }
+                                }
+                            } else {
+                                "Firmware update in progress"
+                            });
+                            redraw = true;
+                        }
+                        None => {}
+                    }
                 } else if web_menu {
                     if (191..231).contains(&y) {
                         web_menu = false;
@@ -808,17 +884,17 @@ fn main() -> Result<()> {
                             }
                             nvs.set_u8("brightness", brightness)?;
                         }
-                        Some(1) => {
-                            twelve_hour = !twelve_hour;
-                            nvs.set_u8("12h", u8::from(twelve_hour))?;
-                        }
-                        Some(2) => alarm_menu = true,
-                        Some(3) => timer_menu = true,
-                        Some(4) => {
+                        Some(1) => alarm_menu = true,
+                        Some(2) => timer_menu = true,
+                        Some(3) => {
                             setup = Some(Setup::default());
                             replacing_wifi = false;
                         }
-                        Some(5) => web_menu = true,
+                        Some(4) => web_menu = true,
+                        Some(5) => {
+                            reset_menu = true;
+                            reset_error = None;
+                        }
                         _ => {}
                     }
                     redraw = true;
@@ -916,6 +992,7 @@ fn main() -> Result<()> {
                     status.clone(),
                     web_requests.clone(),
                     reboot_requested.clone(),
+                    maintenance.clone(),
                 ) {
                     Ok(server) => web_server = Some(server),
                     Err(error) => log::warn!("Could not start web settings: {error}"),
@@ -1107,6 +1184,8 @@ fn main() -> Result<()> {
                 alarm.draw(&mut canvas);
             } else if timer_menu {
                 timer.draw(&mut canvas);
+            } else if reset_menu {
+                draw_factory_reset(&mut canvas, reset_error);
             } else if web_menu {
                 let address = if online && web_server.is_some() {
                     wifi.wifi()

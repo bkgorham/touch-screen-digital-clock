@@ -89,6 +89,7 @@ pub(crate) fn start(
     status: SharedStatus,
     commands: SyncSender<Request>,
     reboot: Arc<AtomicBool>,
+    maintenance: Arc<Mutex<()>>,
 ) -> Result<EspHttpServer<'static>> {
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 8192,
@@ -199,9 +200,13 @@ pub(crate) fn start(
         "/api/firmware",
         Method::Post,
         move |mut request| -> Result<()> {
+            // Keep a physical settings reset from racing flash writes.
+            let maintenance_guard = maintenance.try_lock();
             let (status, message) = if !authorized(request.header("X-Clock-Code"), &update_password)
             {
                 (401, "Incorrect web password.".to_owned())
+            } else if maintenance_guard.is_err() {
+                (409, "Clock maintenance is in progress.".to_owned())
             } else if reboot.load(Ordering::Acquire) {
                 (
                     409,
