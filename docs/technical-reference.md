@@ -11,7 +11,7 @@ The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI
 | Touch SPI | CLK GPIO25, MOSI GPIO32, MISO GPIO39, CS GPIO33 |
 | Speaker amplifier input | GPIO26, LEDC channel 2 |
 | Optional indoor temperature and humidity | CN1 GPIO27, DHT11 or DHT22 |
-| Onboard photoresistor | GPIO34, reserved for future use |
+| Onboard photoresistor | GPIO34, ADC1, automatic dimming |
 
 ### Speaker
 
@@ -29,9 +29,15 @@ Use a DHT11 or DHT22 rated for 3.3 V. Disconnect USB power while wiring. On the 
 
 On either bare four-pin sensor, with the grille facing you and the pins down, the order from left to right is VCC, DATA, unused, GND. Follow the labels on a three-pin breakout. V0.1 has a 10 kΩ pull-up from GPIO27 to 3.3 V. Use short leads and start with that pull-up. In an enclosure, mount the sensor near a vent in a pocket separated from the warm ESP32 and backlight. [DHT wiring guide](https://learn.adafruit.com/dht/connecting-to-a-dhtxx-sensor)
 
+### Ambient light
+
+The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The light reading is relative and uncalibrated in lux.
+
+Give the onboard photoresistor an opening or a clear light pipe to the room. An opaque divider helps keep the display backlight out of that path.
+
 ### Hardware document sources
 
-The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The project's software license does not apply to either PDF.
+The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The sensor documentation includes Aosong's [DHT11 datasheet](hardware/DHT11-datasheet.pdf) from the [Electrónicos Caldas mirror](https://www.electronicoscaldas.com/datasheet/DHT11_Aosong.pdf) and [DHT22/AM2302 datasheet](hardware/DHT22-datasheet.pdf) from the [Adafruit mirror](https://cdn-shop.adafruit.com/datasheets/Digital%20humidity%20and%20temperature%20sensor%20AM2302.pdf). The project's software license does not apply to these PDFs.
 
 ## Firmware behavior
 
@@ -143,5 +149,7 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 9. Start a short countdown from the browser, pause and resume it from the clock, then verify the completion banner and optional speaker tone. Repeat with **Cancel** and verify that the timer does not alert.
 
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
+
+11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

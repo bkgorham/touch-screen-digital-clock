@@ -1,4 +1,5 @@
 mod alarm;
+mod ambient;
 mod calibration;
 mod indoor;
 mod setup;
@@ -28,6 +29,10 @@ use embedded_hal::spi::SpiDevice;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
     hal::{
+        adc::{
+            attenuation,
+            oneshot::{config::AdcChannelConfig, AdcChannelDriver, AdcDriver},
+        },
         delay::Delay,
         gpio::{Gpio12, PinDriver},
         ledc::{config::TimerConfig, LedcDriver, LedcTimerDriver},
@@ -529,6 +534,24 @@ fn main() -> Result<()> {
     let mut sntp = None;
 
     let pins = peripherals.pins;
+    let mut light_adc = AdcDriver::new(peripherals.adc1)
+        .and_then(|adc| {
+            AdcChannelDriver::new(
+                adc,
+                pins.gpio34,
+                &AdcChannelConfig {
+                    attenuation: attenuation::DB_11,
+                    ..Default::default()
+                },
+            )
+        })
+        .map_err(|error| log::warn!("Ambient light ADC unavailable: {error}"))
+        .ok();
+    let mut light = ambient::Ambient::new(
+        nvs.get_u8(ambient::ENABLED_KEY)?.unwrap_or(0) != 0,
+        nvs.get_u16(ambient::DARK_KEY)?,
+        nvs.get_u16(ambient::BRIGHT_KEY)?,
+    );
     let mut indoor_model = [0; 6];
     let model = nvs
         .get_str(INDOOR_MODEL_KEY, &mut indoor_model)?
@@ -595,7 +618,8 @@ fn main() -> Result<()> {
         .filter(|&index| index < 3)
         .unwrap_or(1);
     let mut twelve_hour = nvs.get_u8("12h")?.unwrap_or(1) != 0;
-    set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
+    let mut applied_brightness = BRIGHTNESS[brightness as usize];
+    set_backlight(&mut backlight, applied_brightness)?;
 
     let mut digit_colors = load_digit_colors(&nvs)?;
     let mut canvas = Canvas {
@@ -734,7 +758,10 @@ fn main() -> Result<()> {
                     {
                         Some(0) => {
                             brightness = (brightness + 1) % 3;
-                            set_backlight(&mut backlight, BRIGHTNESS[brightness as usize])?;
+                            if light.enabled {
+                                light.enabled = false;
+                                nvs.set_u8(ambient::ENABLED_KEY, 0)?;
+                            }
                             nvs.set_u8("brightness", brightness)?;
                         }
                         Some(1) => {
@@ -777,6 +804,14 @@ fn main() -> Result<()> {
                 }
             }
         }
+        let light_sampled = light.sample(|| {
+            let adc = light_adc.as_mut()?;
+            let mut sum = 0_u32;
+            for _ in 0..8 {
+                sum += u32::from(adc.read_raw().ok()?);
+            }
+            Some((sum / 8) as u16)
+        });
         indoor.tick();
         weather.tick(configured && online && local.is_some());
         if configured && online {
@@ -814,8 +849,22 @@ fn main() -> Result<()> {
                             .map_err(|_| "Could not save time format.")?;
                         brightness = index;
                         twelve_hour = format;
-                        set_backlight(&mut backlight, percent)
-                            .map_err(|_| "Could not change backlight.")?;
+                    }
+                    Command::AutoLight { enabled } => {
+                        nvs.set_u8(ambient::ENABLED_KEY, u8::from(enabled))
+                            .map_err(|_| "Could not save automatic dimming.")?;
+                        light.enabled = enabled;
+                    }
+                    Command::CaptureLight { bright } => {
+                        let reading = light.raw.ok_or("No light reading available.")?;
+                        let (key, point) = if bright {
+                            (ambient::BRIGHT_KEY, &mut light.bright)
+                        } else {
+                            (ambient::DARK_KEY, &mut light.dark)
+                        };
+                        nvs.set_u16(key, reading)
+                            .map_err(|_| "Could not save light calibration.")?;
+                        *point = Some(reading);
                     }
                     Command::DigitColors { colors } => {
                         if colors.iter().any(|&color| color > 0xff_ffff) {
@@ -879,9 +928,24 @@ fn main() -> Result<()> {
             response = Some((reply, update()));
             redraw = true;
         }
+        let next_brightness = match light.target() {
+            Some(target) if light_sampled => {
+                target.clamp(applied_brightness.saturating_sub(4), applied_brightness + 4)
+            }
+            Some(_) => applied_brightness,
+            None => BRIGHTNESS[brightness as usize],
+        };
+        if next_brightness != applied_brightness {
+            set_backlight(&mut backlight, next_brightness)?;
+            applied_brightness = next_brightness;
+        }
         if web_server.is_some() {
             let mut snapshot = status.lock().unwrap();
             snapshot.brightness = BRIGHTNESS[brightness as usize];
+            snapshot.auto_light = light.enabled;
+            snapshot.light_raw = light.raw;
+            snapshot.light_status = light.status();
+            snapshot.applied_brightness = applied_brightness;
             snapshot.twelve_hour = twelve_hour;
             snapshot.digit_colors = digit_colors;
             snapshot.alarm = alarm.settings();

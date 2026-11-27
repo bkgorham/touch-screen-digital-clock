@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added optional automatic dimming with saved dark and bright reference readings, and archived the DHT11 and DHT22 datasheets in `0.2.0-alpha.8`.
 - Added selectable DHT11 and DHT22 indoor temperature and humidity on GPIO27 in `0.2.0-alpha.7`.
 - Archived the ESP32-2432S028R board schematic in the hardware documentation.
 - Added persistent, individually configurable clock digit colors to the settings website in `0.2.0-alpha.6`.

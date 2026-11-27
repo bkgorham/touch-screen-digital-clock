@@ -21,6 +21,15 @@
 <label><input id="twelve" type="checkbox"> 12-hour time</label>
 <button>Save display</button>
 </form>
+<form id="autoLight">
+<h2>Automatic dimming</h2>
+<p id="lighting"></p>
+<label><input id="autoLightEnabled" type="checkbox"> Use the onboard light sensor</label>
+<button>Save dimming</button>
+<button type="button" id="captureDark">Capture dark</button>
+<button type="button" id="captureBright">Capture bright</button>
+<p>Wait for the reading to settle under each lighting condition before capturing it.</p>
+</form>
 <form id="digitColors">
 <h2>Clock digit colors</h2>
 <label>Hour tens <input id="hourTens" type="color"></label>
@@ -104,6 +113,7 @@ async function refresh(all = false) {
   if (requestVersion !== version) return;
   if (all) {
     $('brightness').value = state.brightness;
+    $('autoLightEnabled').checked = state.auto_light;
     $('twelve').checked = state.twelve_hour;
     digitInputs.forEach((id, index) => {
       $(id).value = '#' + state.digit_colors[index].toString(16).padStart(6, '0');
@@ -114,6 +124,9 @@ async function refresh(all = false) {
     $('zip').value = state.zip;
     $('indoorModel').value = state.indoor_model;
   }
+  $('lighting').textContent = state.light_status + ' · Backlight ' + state.applied_brightness + '%' +
+    (state.light_raw === null ? '' : ' · Sensor ' + state.light_raw);
+  $('captureDark').disabled = $('captureBright').disabled = state.light_raw === null;
   $('indoorReading').textContent = state.indoor === null ? state.indoor_status :
     state.indoor[0] + ' °F · ' + state.indoor[1] + '% RH';
   $('outdoor').textContent = state.temperature === null ? state.weather :
@@ -155,6 +168,9 @@ $('unlock').onsubmit = event => {
   });
 };
 submit('display', () => ({action:'display', brightness:+$('brightness').value, twelve_hour:$('twelve').checked}));
+submit('autoLight', () => ({action:'auto_light', enabled:$('autoLightEnabled').checked}));
+$('captureDark').onclick = () => send({action:'capture_light', bright:false});
+$('captureBright').onclick = () => send({action:'capture_light', bright:true});
 submit('digitColors', () => ({
   action: 'digit_colors',
   colors: digitInputs.map(id => parseInt($(id).value.slice(1), 16))
