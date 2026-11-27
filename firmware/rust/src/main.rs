@@ -1,4 +1,5 @@
 mod alarm;
+mod calibration;
 mod setup;
 
 use std::{
@@ -15,6 +16,7 @@ use embedded_graphics::{
     mono_font::{ascii::FONT_10X20, MonoTextStyle},
     pixelcolor::Rgb565,
     prelude::*,
+    primitives::{Line, PrimitiveStyle},
     text::{Alignment, Text},
 };
 use embedded_hal::spi::SpiDevice;
@@ -40,6 +42,7 @@ use mipidsi::{
 };
 
 use alarm::Alarm;
+use calibration::{Calibration, Coordinates, TARGETS};
 use setup::{key, label, Action, Setup};
 
 const WIDTH: u32 = 320;
@@ -112,7 +115,7 @@ impl DrawTarget for Canvas {
     }
 }
 
-fn read_touch(spi: &mut impl SpiDevice<u8>) -> Result<Option<(i32, i32)>> {
+fn read_touch(spi: &mut impl SpiDevice<u8>) -> Result<Option<Coordinates>> {
     // Keep the ADC running between conversions and power it down on the
     // final command. Hold CS low for the entire sample group.
     let mut samples = [
@@ -140,10 +143,116 @@ fn read_touch(spi: &mut impl SpiDevice<u8>) -> Result<Option<(i32, i32)>> {
     let mut ys = [adc(samples[4]), adc(samples[6]), adc(samples[8])];
     xs.sort_unstable();
     ys.sort_unstable();
-    // Match the corrected LCD's horizontal orientation.
-    let x = (3642 - xs[1]).clamp(0, 3346) * (WIDTH as i32 - 1) / 3346;
-    let y = (ys[1] - 367).clamp(0, 2988) * (HEIGHT as i32 - 1) / 2988;
-    Ok(Some((x, y)))
+    Ok(Some((xs[1], ys[1])))
+}
+
+fn held_at_boot(touch: &mut impl SpiDevice<u8>) -> Result<bool> {
+    for _ in 0..25 {
+        if read_touch(touch)?.is_none() {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    Ok(true)
+}
+
+fn calibrate_touch(
+    touch: &mut impl SpiDevice<u8>,
+    nvs: &mut EspDefaultNvs,
+    canvas: &mut Canvas,
+    mut present: impl FnMut(&Canvas) -> Result<()>,
+) -> Result<Calibration> {
+    const KEY: &str = "touch-cal-v1";
+    let mut saved = [0; 12];
+    if let Some(calibration) = nvs.get_blob(KEY, &mut saved)?.and_then(calibration::decode) {
+        if !held_at_boot(touch)? {
+            return Ok(calibration);
+        }
+    }
+
+    let poll = Duration::from_millis(30);
+    let mut retry = false;
+    loop {
+        let mut raw_points = [(0, 0); 4];
+        for (index, &(x, y)) in TARGETS.iter().enumerate() {
+            canvas.reset(BACKGROUND);
+            label(canvas, 160, 100, "Touch calibration", ACCENT, true);
+            label(
+                canvas,
+                160,
+                122,
+                &format!("Hold target {} of 4, then lift", index + 1),
+                FOREGROUND,
+                true,
+            );
+            if retry {
+                label(
+                    canvas,
+                    160,
+                    145,
+                    "Points did not align. Try again.",
+                    FOREGROUND,
+                    false,
+                );
+            }
+            for (start, end) in [
+                (Point::new(x - 8, y), Point::new(x + 8, y)),
+                (Point::new(x, y - 8), Point::new(x, y + 8)),
+            ] {
+                Line::new(start, end)
+                    .into_styled(PrimitiveStyle::with_stroke(ACCENT, 2))
+                    .draw(canvas)
+                    .unwrap();
+            }
+            present(canvas)?;
+
+            let mut released = 0;
+            while released < 3 {
+                released = if read_touch(touch)?.is_none() {
+                    released + 1
+                } else {
+                    0
+                };
+                thread::sleep(poll);
+            }
+
+            let mut reference: Coordinates = (0, 0);
+            let mut sum: Coordinates = (0, 0);
+            let mut count = 0;
+            loop {
+                if let Some((x, y)) = read_touch(touch)? {
+                    if count == 0 || (x - reference.0).abs() > 100 || (y - reference.1).abs() > 100
+                    {
+                        reference = (x, y);
+                        sum = (0, 0);
+                        count = 0;
+                    }
+                    sum.0 += x;
+                    sum.1 += y;
+                    count += 1;
+                    if count == 3 {
+                        raw_points[index] = (sum.0 / count, sum.1 / count);
+                        break;
+                    }
+                } else {
+                    count = 0;
+                }
+                thread::sleep(poll);
+            }
+        }
+        let [origin, right, down, check] = raw_points;
+        let points = [origin, right, down];
+        if let Some(calibration) =
+            Calibration::from_points(points).filter(|map| map.validates(check))
+        {
+            nvs.set_blob(KEY, &calibration::encode(points))?;
+            while read_touch(touch)?.is_some() {
+                thread::sleep(poll);
+            }
+            return Ok(calibration);
+        }
+        retry = true;
+    }
 }
 
 fn set_backlight(backlight: &mut LedcDriver<'_>, percent: u32) -> Result<()> {
@@ -361,6 +470,8 @@ fn main() -> Result<()> {
             .map_err(|error| anyhow!("write LCD: {error:?}"))
     };
 
+    let calibration = calibrate_touch(&mut touch, &mut nvs, &mut canvas, &mut present)?;
+
     let mut saved_buffer = [0; 97];
     let mut configured = false;
     let mut setup = Some(Setup::default());
@@ -399,7 +510,10 @@ fn main() -> Result<()> {
     loop {
         let local = local_time();
         redraw |= alarm.tick(local.as_ref(), &nvs, &mut speaker)?;
-        let point = read_touch(&mut touch)?;
+        let point = read_touch(&mut touch)?.map(|raw| {
+            let (x, y) = calibration.map(raw);
+            (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1))
+        });
         if !was_pressed {
             if let Some((x, y)) = point {
                 if alarm.ringing() {

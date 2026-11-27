@@ -22,7 +22,7 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 2-bit indexed framebuffer.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 2-bit indexed framebuffer. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
@@ -110,7 +110,7 @@ Select the board's serial port when prompted. If the tool cannot connect, hold *
 
 ## Physical acceptance checks
 
-1. Flash over USB. With no saved Rust network, verify that the setup form appears at 65% backlight and that the clock starts in 12-hour mode.
+1. Flash over USB. Complete touch calibration, then verify that a device with no saved network opens the Wi-Fi setup form at 65% backlight. Verify that the clock starts in 12-hour mode.
 2. Tap keys at the edges of the screen and enter a test network name and password with mixed case and symbols. Check that the password is masked.
 3. Try an incorrect password. Verify that the device shows the failure and lets you retry. Connect successfully, wait for time sync, and reboot to verify automatic reconnect.
 4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
