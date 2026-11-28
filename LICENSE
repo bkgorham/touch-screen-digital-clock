@@ -6,10 +6,6 @@ a court holds that a public domain dedication has no effect, the same work is
 also licensed, at your option, under the terms of the Unlicense
 (https://unlicense.org/).
 
-Exception: code derived from the ESPHome project is not covered by the above.
-It remains under ESPHome's own license, GPLv3, and keeps whatever notices it
-arrived with.
-
 THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE

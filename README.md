@@ -17,4 +17,4 @@ A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The curre
 
 ## Credit
 
-Inspired by the standalone firmware in [Brian Gorham's HU-058 ESPHome clock](https://github.com/bkgorham/HU-058_ESPHome/tree/46d9e1f/firmware/standalone). Touch calibration starts from [Clyde Stubbs's ESPHome board example](https://github.com/clydebarrow/sample-configs/blob/main/display-lvgl/esp32-2432s028.yaml).
+The original implementation took inspiration from [Brian Gorham's HU-058 ESPHome clock](https://github.com/bkgorham/HU-058_ESPHome/tree/46d9e1f/firmware/standalone). [Clyde Stubbs's ESPHome board example](https://github.com/clydebarrow/sample-configs/blob/main/display-lvgl/esp32-2432s028.yaml) informed the initial touch settings.

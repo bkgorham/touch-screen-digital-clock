@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed the retired standalone ESPHome firmware, its build-cache ignore rule, and the obsolete ESPHome exception in the project license. Historical credits and release notes are retained.
+
 ## 0.3.3 (2026-11-27)
 
 - Matched web alarm status to the selected time format, enlarged active countdown digits, and flashed `00:00` during timer alerts.
