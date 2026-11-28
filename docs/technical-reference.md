@@ -41,6 +41,10 @@ Give the onboard photoresistor an opening or a clear light pipe to the room. An 
 
 The optional display-off schedule saves its enabled flag, local off and on minutes, and wake duration together in NVS. Saved schedules from earlier firmware use 30 seconds until a different duration is saved. Its interval includes the off minute and excludes the on minute, with overnight intervals wrapping at midnight. It leaves the backlight off during the interval except for touch wake or active alerts. The wake deadline uses a monotonic clock and applies even with a settings menu open. Scheduled wake uses a minimum backlight level of 35% so the display remains readable. The schedule waits for a valid local time.
 
+### Printable enclosure
+
+The [enclosure guide](hardware/enclosure/README.md) includes printable STLs, an editable model, fit checks, and assembly steps for the original Micro-B board and the supplied AM2302/DHT22 breakout, with two screw standoffs and an internal sensor wire passage.
+
 ### Hardware document sources
 
 The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The sensor documentation includes Aosong's [DHT11 datasheet](hardware/DHT11-datasheet.pdf) from the [Electrónicos Caldas mirror](https://www.electronicoscaldas.com/datasheet/DHT11_Aosong.pdf) and [DHT22/AM2302 datasheet](hardware/DHT22-datasheet.pdf) from the [Adafruit mirror](https://cdn-shop.adafruit.com/datasheets/Digital%20humidity%20and%20temperature%20sensor%20AM2302.pdf). The project's software license does not apply to these PDFs.
