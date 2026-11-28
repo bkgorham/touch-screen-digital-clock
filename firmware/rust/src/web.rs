@@ -25,16 +25,22 @@ pub(crate) struct Status {
     #[serde(skip)]
     pub address: Option<Ipv4Addr>,
     pub brightness: u32,
+    pub display_schedule: (bool, u16, u16, u16),
+    pub display_schedule_active: bool,
     pub auto_light: bool,
     pub light_raw: Option<u16>,
+    pub light_dark: Option<u16>,
+    pub light_bright: Option<u16>,
     pub light_error: Option<String>,
     pub light_status: &'static str,
     pub applied_brightness: u32,
+    pub automatic_target: Option<u32>,
     pub twelve_hour: bool,
     pub timezone: &'static str,
     pub digit_colors: [u32; 4],
     pub colon_color: u32,
     pub alarm: (u16, bool, bool),
+    pub bell_color: u32,
     pub snooze_minutes: u8,
     pub alarm_ring_seconds: u16,
     pub snooze_active: bool,
@@ -72,6 +78,12 @@ pub(crate) enum Command {
     AutoLight {
         enabled: bool,
     },
+    DisplaySchedule {
+        enabled: bool,
+        off: u16,
+        on: u16,
+        wake_seconds: Option<u16>,
+    },
     CaptureLight {
         bright: bool,
     },
@@ -85,6 +97,7 @@ pub(crate) enum Command {
         sound: bool,
         snooze_minutes: Option<u8>,
         ring_seconds: Option<u16>,
+        bell_color: Option<u32>,
     },
     TestAlarm,
     SnoozeAlarm,
@@ -127,14 +140,35 @@ pub(crate) fn start(
     hostname: &str,
     ip: Ipv4Addr,
 ) -> Result<Servers> {
+    const HTTPS_STACK_BYTES: usize = 16 * 1024;
     let mut server = EspHttpServer::new(&Configuration {
-        stack_size: 10240,
+        stack_size: HTTPS_STACK_BYTES,
         max_open_sockets: 2,
         server_certificate: Some(tls.certificate()),
         private_key: Some(tls.private_key()),
         ..Default::default()
     })?;
-    server.fn_handler("/", Method::Get, |request| -> Result<()> {
+    let boot_id = format!("{:08x}", unsafe { esp_idf_svc::sys::esp_random() });
+    let probe_boot_id = boot_id.clone();
+    server.fn_handler("/", Method::Head, move |request| -> Result<()> {
+        request.into_response(
+            204,
+            None,
+            &[
+                ("Cache-Control", "no-store"),
+                ("X-Clock-Boot", &probe_boot_id),
+            ],
+        )?;
+        Ok(())
+    })?;
+    let logged_stack = AtomicBool::new(false);
+    server.fn_handler("/", Method::Get, move |request| -> Result<()> {
+        if !logged_stack.swap(true, Ordering::Relaxed) {
+            let remaining =
+                unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) };
+            log::info!("HTTPS task minimum free stack after handshake: {remaining} bytes");
+        }
+
         let (before, after) = include_str!("settings.html")
             .split_once("{{FIRMWARE_VERSION}}")
             .expect("settings page must include firmware version");
@@ -281,10 +315,7 @@ pub(crate) fn start(
                 match size.filter(|size| (1..=max_size).contains(size)) {
                     Some(size) => {
                         match crate::update::receive(size, |buffer| Ok(request.read(buffer)?)) {
-                            Ok(()) => {
-                                reboot.store(true, Ordering::Release);
-                                (200, "Update verified. The clock is restarting.".to_owned())
-                            }
+                            Ok(()) => (200, "Update verified. The clock is restarting.".to_owned()),
                             Err(error) => {
                                 log::warn!("Firmware upload failed: {error:#}");
                                 (400, format!("Update rejected: {error}"))
@@ -302,9 +333,29 @@ pub(crate) fn start(
                     "Install the two-slot firmware over USB first.".to_owned(),
                 )
             };
-            request
-                .into_response(status, None, &[("Cache-Control", "no-store")])?
-                .write_all(message.as_bytes())?;
+            if status == 200 {
+                let sent = (|| -> Result<()> {
+                    request
+                        .into_response(
+                            status,
+                            None,
+                            &[
+                                ("Cache-Control", "no-store"),
+                                ("Connection", "close"),
+                                ("X-Clock-Boot", &boot_id),
+                            ],
+                        )?
+                        .write_all(message.as_bytes())?;
+                    Ok(())
+                })();
+                // A verified image remains scheduled even if the upload tab closes.
+                reboot.store(true, Ordering::Release);
+                sent?;
+            } else {
+                request
+                    .into_response(status, None, &[("Cache-Control", "no-store")])?
+                    .write_all(message.as_bytes())?;
+            }
             Ok(())
         },
     )?;

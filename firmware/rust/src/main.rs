@@ -1,6 +1,7 @@
 mod alarm;
 mod ambient;
 mod calibration;
+mod display_schedule;
 mod factory;
 mod identity;
 mod indoor;
@@ -27,11 +28,9 @@ use std::{
 use anyhow::{anyhow, Context, Result};
 use embedded_graphics::{
     draw_target::DrawTarget,
-    mono_font::{ascii::FONT_10X20, MonoTextStyle},
     pixelcolor::Rgb565,
     prelude::*,
-    primitives::{Line, PrimitiveStyle},
-    text::Text,
+    primitives::{Circle, Line, PrimitiveStyle},
 };
 use embedded_hal::spi::SpiDevice;
 use esp_idf_svc::{
@@ -64,6 +63,7 @@ use mipidsi::{
 
 use alarm::{Alarm, Alert};
 use calibration::{Calibration, Coordinates, TARGETS};
+use display_schedule::DisplaySchedule;
 use indoor::{Indoor, Model};
 use setup::{key, label, Action, Setup};
 use timer::Timer;
@@ -76,15 +76,21 @@ const BACKGROUND: Rgb565 = Rgb565::new(1, 5, 4);
 const FOREGROUND: Rgb565 = Rgb565::new(29, 61, 30);
 const ACCENT: Rgb565 = Rgb565::new(11, 55, 24);
 const KEY: Rgb565 = Rgb565::new(5, 13, 9);
-const PALETTE: [Rgb565; 9] = [
-    BACKGROUND, FOREGROUND, ACCENT, KEY, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND,
+const ALARM_BELL_COLOR_KEY: &str = "bell-color";
+const DEFAULT_ALARM_BELL_COLOR: u32 = 0xffff00;
+const PALETTE: [Rgb565; 15] = [
+    BACKGROUND, FOREGROUND, ACCENT, KEY, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND,
+    FOREGROUND, FOREGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
 ];
 const PIXELS_PER_BYTE: usize = 2;
 const CLOCK_COLORS_KEY: &str = "clock-colors";
 const LEGACY_DIGIT_COLORS_KEY: &str = "digit-colors";
 const DEFAULT_CLOCK_COLORS: [u32; 5] = [0xedf6f4; 5];
 const WIFI_KEY: &str = "station";
-const BRIGHTNESS: [u32; 3] = [15, 65, 100];
+const LIGHT_SETTINGS_KEY: &str = "backlight";
+const LEGACY_BRIGHTNESS: [u32; 3] = [15, 65, 100];
+const SLIDER_LEFT: i32 = 35;
+const SLIDER_RIGHT: i32 = 285;
 const INDOOR_MODEL_KEY: &str = "indoor-model";
 const ZIP_KEY: &str = "weather-zip";
 const TIME_FORMAT_KEY: &str = "12h";
@@ -94,14 +100,15 @@ const TIME_FORMAT_BUTTONS: [(i32, bool, &str); 2] =
 const TIME_FORMAT_BUTTON_WIDTH: u32 = 146;
 const TIME_FORMAT_BUTTON_Y: i32 = 90;
 const TIME_FORMAT_BUTTON_HEIGHT: u32 = 50;
-const CLOCK_BUTTONS: [(i32, u32); 5] = [(10, 58), (70, 58), (130, 58), (190, 58), (250, 60)];
+const CLOCK_BUTTONS: [(i32, u32); 4] = [(10, 72), (86, 72), (162, 72), (238, 72)];
+const ALARM_BELL_LEFT: i32 = 262;
+const ALARM_BELL_BOTTOM: i32 = 45;
 const INFO_TIME_BUTTON: (i32, u32) = (10, 146);
 const INFO_BACK_BUTTON: (i32, u32) = (164, 146);
 
 struct Canvas {
     pixels: Vec<u8>,
-    palette: [Rgb565; 9],
-    scale: i32,
+    palette: [Rgb565; PALETTE.len()],
 }
 
 impl Canvas {
@@ -126,15 +133,32 @@ impl Canvas {
             .unwrap_or(0) as u8
     }
 
+    fn set_indexed_pixel(&mut self, x: usize, y: usize, color: u8) {
+        let index = y * WIDTH as usize + x;
+        let shift = (index % PIXELS_PER_BYTE) * 4;
+        let byte = &mut self.pixels[index / PIXELS_PER_BYTE];
+        *byte = (*byte & !(0x0f << shift)) | (color << shift);
+    }
+
     fn set_clock_colors(&mut self, colors: [u32; 5]) {
-        for (entry, color) in self.palette[4..].iter_mut().zip(colors) {
-            *entry = Rgb565::new(
-                ((color >> 19) & 31) as u8,
-                ((color >> 10) & 63) as u8,
-                ((color >> 3) & 31) as u8,
+        for (index, color) in colors.into_iter().enumerate() {
+            let color = rgb565(color);
+            self.palette[4 + index] = color;
+            self.palette[10 + index] = Rgb565::new(
+                u16::from(color.r()).midpoint(u16::from(BACKGROUND.r())) as u8,
+                u16::from(color.g()).midpoint(u16::from(BACKGROUND.g())) as u8,
+                u16::from(color.b()).midpoint(u16::from(BACKGROUND.b())) as u8,
             );
         }
     }
+}
+
+fn rgb565(color: u32) -> Rgb565 {
+    Rgb565::new(
+        ((color >> 19) & 31) as u8,
+        ((color >> 10) & 63) as u8,
+        ((color >> 3) & 31) as u8,
+    )
 }
 
 fn load_clock_colors(nvs: &EspDefaultNvs) -> Result<[u32; 5]> {
@@ -167,7 +191,7 @@ fn store_clock_colors(nvs: &mut EspDefaultNvs, colors: [u32; 5]) -> Result<()> {
 
 impl OriginDimensions for Canvas {
     fn size(&self) -> Size {
-        Size::new(WIDTH / self.scale as u32, HEIGHT / self.scale as u32)
+        Size::new(WIDTH, HEIGHT)
     }
 }
 
@@ -184,17 +208,7 @@ impl DrawTarget for Canvas {
             if !bounds.contains(point) {
                 continue;
             }
-            let x = (point.x * self.scale) as usize;
-            let y = (point.y * self.scale) as usize;
-            let color = self.color_index(color);
-            for row in y..y + self.scale as usize {
-                for col in x..x + self.scale as usize {
-                    let index = row * WIDTH as usize + col;
-                    let shift = (index % PIXELS_PER_BYTE) * 4;
-                    let byte = &mut self.pixels[index / PIXELS_PER_BYTE];
-                    *byte = (*byte & !(0x0f << shift)) | (color << shift);
-                }
-            }
+            self.set_indexed_pixel(point.x as usize, point.y as usize, self.color_index(color));
         }
         Ok(())
     }
@@ -410,27 +424,32 @@ fn local_time() -> Option<libc::tm> {
 }
 
 fn draw_large_digits(canvas: &mut Canvas, digits: &str) {
-    canvas.scale = 5;
-    let cell_width = (FONT_10X20.character_size.width + FONT_10X20.character_spacing) as i32;
-    let left = (canvas.size().width as i32 - 5 * cell_width) / 2;
-    let colors = [
-        canvas.palette[4],
-        canvas.palette[5],
-        canvas.palette[8],
-        canvas.palette[6],
-        canvas.palette[7],
-    ];
-    for (index, (digit, color)) in digits.chars().zip(colors).enumerate() {
-        let mut character = [0; 4];
-        Text::new(
-            digit.encode_utf8(&mut character),
-            Point::new(left + index as i32 * cell_width, 25),
-            MonoTextStyle::new(&FONT_10X20, color),
-        )
-        .draw(canvas)
-        .unwrap();
+    const CELL_WIDTH: usize = 50;
+    const CELL_HEIGHT: usize = 65;
+    const GLYPH_BYTES: usize = (CELL_WIDTH * CELL_HEIGHT).div_ceil(4);
+    const GLYPHS: &[u8; 12 * GLYPH_BYTES] = include_bytes!("clock-digits.bin");
+    const LEFT: usize = (WIDTH as usize - 5 * CELL_WIDTH) / 2;
+    const TOP: usize = 65;
+    for (position, (character, color)) in digits.bytes().zip([4, 5, 8, 6, 7]).enumerate() {
+        let glyph = match character {
+            b'0'..=b'9' => usize::from(character - b'0'),
+            b':' => 10,
+            b'-' => 11,
+            _ => continue,
+        };
+        let bitmap = &GLYPHS[glyph * GLYPH_BYTES..][..GLYPH_BYTES];
+        for pixel in 0..CELL_WIDTH * CELL_HEIGHT {
+            let coverage = (bitmap[pixel / 4] >> (pixel % 4 * 2)) & 3;
+            if coverage != 0 {
+                let ink = if coverage == 1 { color + 6 } else { color };
+                canvas.set_indexed_pixel(
+                    LEFT + position * CELL_WIDTH + pixel % CELL_WIDTH,
+                    TOP + pixel / CELL_WIDTH,
+                    ink,
+                );
+            }
+        }
     }
-    canvas.scale = 1;
 }
 
 fn draw_clock(
@@ -529,10 +548,210 @@ fn draw_clock(
     }
     for ((x, width), name) in CLOCK_BUTTONS
         .into_iter()
-        .zip(["Light", "Alarm", "Timer", "Wi-Fi", "Info"])
+        .zip(["Display", "Timer", "Wi-Fi", "Info"])
     {
         key(canvas, x, 191, width, 40, name, KEY);
     }
+}
+
+fn draw_alarm_bell(canvas: &mut Canvas, enabled: bool) {
+    let color = canvas.palette[9];
+    let outline = [
+        (283, 28),
+        (285, 25),
+        (286, 19),
+        (288, 16),
+        (291, 15),
+        (294, 16),
+        (296, 19),
+        (297, 25),
+        (299, 28),
+        (283, 28),
+    ];
+    for pair in outline.windows(2) {
+        let [(x1, y1), (x2, y2)] = [pair[0], pair[1]];
+        Line::new(Point::new(x1, y1), Point::new(x2, y2))
+            .into_styled(PrimitiveStyle::with_stroke(color, 2))
+            .draw(canvas)
+            .unwrap();
+    }
+    Circle::new(Point::new(289, 30), 4)
+        .into_styled(PrimitiveStyle::with_fill(color))
+        .draw(canvas)
+        .unwrap();
+    if !enabled {
+        let slash = Line::new(Point::new(282, 14), Point::new(300, 32));
+        slash
+            .into_styled(PrimitiveStyle::with_stroke(BACKGROUND, 4))
+            .draw(canvas)
+            .unwrap();
+        slash
+            .into_styled(PrimitiveStyle::with_stroke(color, 2))
+            .draw(canvas)
+            .unwrap();
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LightSettings {
+    automatic: bool,
+    percent: u32,
+}
+
+impl LightSettings {
+    fn load(nvs: &EspDefaultNvs) -> Result<Self> {
+        if let Some(saved) = nvs.get_u16(LIGHT_SETTINGS_KEY)? {
+            let percent = u32::from(saved & 0xff);
+            if percent <= 100 {
+                return Ok(Self {
+                    automatic: saved & 0x100 != 0,
+                    percent,
+                });
+            }
+        }
+        let index = nvs.get_u8("brightness")?.unwrap_or(1);
+        Ok(Self {
+            automatic: nvs.get_u8(ambient::ENABLED_KEY)?.unwrap_or(0) != 0,
+            percent: LEGACY_BRIGHTNESS
+                .get(usize::from(index))
+                .copied()
+                .unwrap_or(65),
+        })
+    }
+
+    fn save(self, nvs: &mut EspDefaultNvs) -> Result<()> {
+        nvs.set_u16(
+            LIGHT_SETTINGS_KEY,
+            (u16::from(self.automatic) << 8) | self.percent as u16,
+        )?;
+        Ok(())
+    }
+
+    fn draw(self, canvas: &mut Canvas, calculated: Option<u32>, applied: u32, scheduled: bool) {
+        canvas.reset(BACKGROUND);
+        label(canvas, 160, 30, "Display", ACCENT, true);
+        key(
+            canvas,
+            10,
+            54,
+            300,
+            42,
+            if self.automatic {
+                "Auto: On"
+            } else {
+                "Auto: Off"
+            },
+            if self.automatic { ACCENT } else { KEY },
+        );
+        if self.automatic {
+            let target = calculated.map_or_else(
+                || "Auto target: unavailable".to_owned(),
+                |percent| format!("Auto target: {percent}%"),
+            );
+            label(canvas, 160, 124, &target, FOREGROUND, true);
+            label(
+                canvas,
+                160,
+                154,
+                &format!("Current backlight: {applied}%"),
+                FOREGROUND,
+                false,
+            );
+        } else {
+            label(
+                canvas,
+                160,
+                124,
+                &format!("Manual brightness: {}%", self.percent),
+                FOREGROUND,
+                true,
+            );
+            Line::new(Point::new(SLIDER_LEFT, 151), Point::new(SLIDER_RIGHT, 151))
+                .into_styled(PrimitiveStyle::with_stroke(KEY, 6))
+                .draw(canvas)
+                .unwrap();
+            let knob = SLIDER_LEFT + (SLIDER_RIGHT - SLIDER_LEFT) * self.percent as i32 / 100;
+            key(canvas, knob - 8, 139, 16, 24, "", ACCENT);
+        }
+        key(
+            canvas,
+            10,
+            165,
+            300,
+            23,
+            if scheduled {
+                "Off schedule: On"
+            } else {
+                "Off schedule: Off"
+            },
+            KEY,
+        );
+        key(canvas, 10, 191, 146, 40, "Cancel", KEY);
+        key(canvas, 164, 191, 146, 40, "Save", ACCENT);
+    }
+}
+
+const SCHEDULE_ADJUSTMENTS: [(i32, &str, i32, i32); 4] = [
+    (10, "-Hour", -1, 0),
+    (86, "+Hour", 1, 0),
+    (162, "-Min", 0, -1),
+    (238, "+Min", 0, 1),
+];
+
+fn draw_display_schedule(
+    canvas: &mut Canvas,
+    draft: DisplaySchedule,
+    twelve_hour: bool,
+    save_failed: bool,
+) {
+    canvas.reset(BACKGROUND);
+    label(canvas, 160, 24, "Display off schedule", ACCENT, true);
+    key(
+        canvas,
+        10,
+        33,
+        300,
+        35,
+        if draft.enabled {
+            "Schedule: On"
+        } else {
+            "Schedule: Off"
+        },
+        if draft.enabled { ACCENT } else { KEY },
+    );
+    for (title, minute, y) in [("Off", draft.off, 90), ("On", draft.on, 145)] {
+        let hour = minute / 60;
+        let text = if twelve_hour {
+            format!(
+                "{title} {}:{:02} {}",
+                (hour + 11) % 12 + 1,
+                minute % 60,
+                if hour < 12 { "AM" } else { "PM" }
+            )
+        } else {
+            format!("{title} {hour:02}:{:02}", minute % 60)
+        };
+        label(canvas, 160, y, &text, FOREGROUND, true);
+        for (x, name, _, _) in SCHEDULE_ADJUSTMENTS {
+            key(canvas, x, y + 7, 72, 30, name, KEY);
+        }
+    }
+    key(canvas, 10, 191, 146, 40, "Cancel", KEY);
+    key(
+        canvas,
+        164,
+        191,
+        146,
+        40,
+        if !draft.valid() {
+            "Times match"
+        } else if save_failed {
+            "Save failed"
+        } else {
+            "Save"
+        },
+        if draft.valid() { ACCENT } else { KEY },
+    );
 }
 
 fn draw_time_format(canvas: &mut Canvas, twelve_hour: bool) {
@@ -596,7 +815,11 @@ fn draw_info(
         canvas,
         160,
         177,
-        env!("CARGO_PKG_VERSION"),
+        &format!(
+            "{}  |  Running: {}",
+            env!("CARGO_PKG_VERSION"),
+            update::running_partition_label().unwrap_or("unknown")
+        ),
         FOREGROUND,
         false,
     );
@@ -665,8 +888,13 @@ fn main() -> Result<()> {
         }
     };
     let mut last_light_read_error = None;
+    let mut light_settings = LightSettings::load(&nvs)?;
+    let mut display_schedule = nvs
+        .get_u32(display_schedule::KEY)?
+        .and_then(DisplaySchedule::unpack)
+        .unwrap_or_default();
     let mut light = ambient::Ambient::new(
-        nvs.get_u8(ambient::ENABLED_KEY)?.unwrap_or(0) != 0,
+        light_settings.automatic,
         nvs.get_u16(ambient::DARK_KEY)?,
         nvs.get_u16(ambient::BRIGHT_KEY)?,
     );
@@ -727,9 +955,20 @@ fn main() -> Result<()> {
         .filter(|zip| weather::valid_zip(zip))
         .unwrap_or_default();
     let mut weather = Weather::new(zip.to_owned());
+    let mut bell_color = nvs
+        .get_u32(ALARM_BELL_COLOR_KEY)?
+        .filter(|&color| color <= 0xff_ffff)
+        .unwrap_or(DEFAULT_ALARM_BELL_COLOR);
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status {
         timezone: zone.name,
+        bell_color,
+        display_schedule: (
+            display_schedule.enabled,
+            display_schedule.off,
+            display_schedule.on,
+            display_schedule.wake_seconds,
+        ),
         timer_default: timer.default_seconds(),
         timer_ring_seconds: alarm.timer_ring_seconds(),
         ..Status::default()
@@ -739,21 +978,21 @@ fn main() -> Result<()> {
     let maintenance = Arc::new(Mutex::new(()));
     let mut reboot_started = None;
     let mut web_retry = None;
-    let mut brightness = nvs
-        .get_u8("brightness")?
-        .filter(|&index| index < 3)
-        .unwrap_or(1);
     let mut twelve_hour = nvs.get_u8(TIME_FORMAT_KEY)?.unwrap_or(1) != 0;
-    let mut applied_brightness = BRIGHTNESS[brightness as usize];
+    let mut applied_brightness = if light_settings.percent == 0 {
+        15
+    } else {
+        light_settings.percent
+    };
     set_backlight(&mut backlight, applied_brightness)?;
 
     let mut clock_colors = load_clock_colors(&nvs)?;
     let mut canvas = Canvas {
         palette: PALETTE,
         pixels: vec![0; (WIDTH * HEIGHT) as usize / PIXELS_PER_BYTE],
-        scale: 1,
     };
     canvas.set_clock_colors(clock_colors);
+    canvas.palette[9] = rgb565(bell_color);
     let mut present = |canvas: &Canvas| {
         display
             .fill_contiguous(&canvas.bounding_box(), canvas.colors())
@@ -763,35 +1002,14 @@ fn main() -> Result<()> {
     let calibration = calibrate_touch(&mut touch, &mut nvs, &mut canvas, &mut present)?;
 
     let mut saved_buffer = [0; 97];
-    let mut configured = false;
-    let mut setup = Some(Setup::default());
-    let mut replacing_wifi = false;
-    if let Some((ssid, password)) = nvs
+    let mut configured = nvs
         .get_str(WIFI_KEY, &mut saved_buffer)?
         .and_then(|saved| saved.split_once('\n'))
-    {
-        configured = true;
-        canvas.reset(BACKGROUND);
-        label(
-            &mut canvas,
-            160,
-            116,
-            "Connecting to saved Wi-Fi...",
-            ACCENT,
-            true,
-        );
-        present(&canvas)?;
-        match connect(&mut wifi, ssid, password) {
-            Ok(()) => setup = None,
-            Err(error) => {
-                log::warn!("Saved Wi-Fi connection failed: {error}");
-                let form = setup.as_mut().unwrap();
-                form.ssid = ssid.to_owned();
-                form.status = "Saved Wi-Fi failed. Enter password and retry.";
-                replacing_wifi = true;
-            }
-        }
-    }
+        .is_some();
+    // Let the reconnect loop restore the saved network without blocking clock startup.
+    let mut setup = (!configured).then(Setup::default);
+    let mut replacing_wifi = false;
+    log::info!("Saved Wi-Fi configuration present: {configured}");
 
     let mut verify_boot = update::pending_verification().unwrap_or_else(|error| {
         log::warn!("Could not check OTA boot state: {error}");
@@ -802,6 +1020,12 @@ fn main() -> Result<()> {
     let mut was_pressed = false;
     let mut digits_pressed_at: Option<Instant> = None;
     let mut time_format_menu = false;
+    let mut light_menu: Option<LightSettings> = None;
+    let mut schedule_menu: Option<DisplaySchedule> = None;
+    let mut schedule_save_failed = false;
+    let mut dragging_slider = false;
+    let mut wake_until = None;
+    let mut was_scheduled_off = false;
     let mut redraw = true;
     let mut last_frame = Instant::now();
     let mut last_time_visible = true;
@@ -825,13 +1049,51 @@ fn main() -> Result<()> {
             let (x, y) = calibration.map(raw);
             (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1))
         });
+        if point.is_some() && !was_pressed && applied_brightness == 0 {
+            let scheduled_off = display_schedule.active(
+                local
+                    .as_ref()
+                    .map(|time| (time.tm_hour * 60 + time.tm_min) as u16),
+            );
+            wake_until = Some(display_schedule::wake_deadline(
+                Instant::now(),
+                scheduled_off,
+                display_schedule.wake_seconds,
+            ));
+            if scheduled_off {
+                log::info!(
+                    "Display backlight temporarily awake for {} seconds",
+                    display_schedule.wake_seconds
+                );
+            }
+            redraw = true;
+            was_pressed = true;
+        }
+        if alarm.alert().is_some() || point.is_none() || schedule_menu.is_some() {
+            dragging_slider = false;
+        } else if let (Some(draft), Some((x, y))) = (&mut light_menu, point) {
+            if !draft.automatic
+                && (dragging_slider
+                    || (!was_pressed && (15..305).contains(&x) && (132..164).contains(&y)))
+            {
+                dragging_slider = true;
+                let width = SLIDER_RIGHT - SLIDER_LEFT;
+                let percent =
+                    ((x.clamp(SLIDER_LEFT, SLIDER_RIGHT) - SLIDER_LEFT) * 100 + width / 2) / width;
+                if draft.percent != percent as u32 {
+                    draft.percent = percent as u32;
+                    redraw = true;
+                }
+            }
+        }
         let clock_face = alarm.alert().is_none()
             && !alarm_menu
             && !timer_menu
             && time_editor.is_none()
             && !info_menu
             && setup.is_none()
-            && !time_format_menu;
+            && !time_format_menu
+            && light_menu.is_none();
         if clock_face
             && point.is_some_and(|(x, y)| (35..285).contains(&x) && (46..137).contains(&y))
         {
@@ -865,6 +1127,73 @@ fn main() -> Result<()> {
                     } else {
                         alarm.dismiss(&mut speaker)?;
                         redraw = true;
+                    }
+                } else if let Some(draft) = &mut schedule_menu {
+                    if (10..310).contains(&x) && (33..68).contains(&y) {
+                        draft.enabled = !draft.enabled;
+                        schedule_save_failed = false;
+                        redraw = true;
+                    } else if (97..127).contains(&y) || (152..182).contains(&y) {
+                        let minute = if y < 127 {
+                            &mut draft.off
+                        } else {
+                            &mut draft.on
+                        };
+                        for (left, _, hour_delta, minute_delta) in SCHEDULE_ADJUSTMENTS {
+                            if (left..left + 72).contains(&x) {
+                                let hour = (i32::from(*minute / 60) + hour_delta).rem_euclid(24);
+                                let minutes =
+                                    (i32::from(*minute % 60) + minute_delta).rem_euclid(60);
+                                *minute = (hour * 60 + minutes) as u16;
+                                schedule_save_failed = false;
+                                redraw = true;
+                                break;
+                            }
+                        }
+                    } else if (191..231).contains(&y) {
+                        if (10..156).contains(&x) {
+                            schedule_menu = None;
+                            redraw = true;
+                        } else if (164..310).contains(&x) && draft.valid() {
+                            match nvs.set_u32(display_schedule::KEY, draft.pack()) {
+                                Ok(()) => {
+                                    display_schedule = *draft;
+                                    schedule_menu = None;
+                                }
+                                Err(error) => {
+                                    log::warn!("Could not save display schedule: {error}");
+                                    schedule_save_failed = true;
+                                }
+                            }
+                            redraw = true;
+                        }
+                    }
+                } else if let Some(draft) = &mut light_menu {
+                    if (10..310).contains(&x) && (54..96).contains(&y) {
+                        draft.automatic = !draft.automatic;
+                        redraw = true;
+                    } else if (10..310).contains(&x) && (165..188).contains(&y) {
+                        schedule_menu = Some(display_schedule);
+                        schedule_save_failed = false;
+                        redraw = true;
+                    } else if (191..231).contains(&y) {
+                        if (10..156).contains(&x) {
+                            light_menu = None;
+                            redraw = true;
+                        } else if (164..310).contains(&x) {
+                            draft.save(&mut nvs)?;
+                            light_settings = *draft;
+                            light.enabled = light_settings.automatic;
+                            light_menu = None;
+                            if !display_schedule.active(
+                                local
+                                    .as_ref()
+                                    .map(|time| (time.tm_hour * 60 + time.tm_min) as u16),
+                            ) {
+                                wake_until = None;
+                            }
+                            redraw = true;
+                        }
                     }
                 } else if time_format_menu {
                     if (TIME_FORMAT_BUTTON_Y
@@ -968,26 +1297,23 @@ fn main() -> Result<()> {
                         }
                         Action::None => {}
                     }
+                } else if (ALARM_BELL_LEFT..WIDTH as i32).contains(&x)
+                    && (0..ALARM_BELL_BOTTOM).contains(&y)
+                {
+                    alarm_menu = true;
+                    redraw = true;
                 } else if (191..231).contains(&y) {
                     match CLOCK_BUTTONS
                         .iter()
                         .position(|&(left, width)| (left..left + width as i32).contains(&x))
                     {
-                        Some(0) => {
-                            brightness = (brightness + 1) % 3;
-                            if light.enabled {
-                                light.enabled = false;
-                                nvs.set_u8(ambient::ENABLED_KEY, 0)?;
-                            }
-                            nvs.set_u8("brightness", brightness)?;
-                        }
-                        Some(1) => alarm_menu = true,
-                        Some(2) => timer_menu = true,
-                        Some(3) => {
+                        Some(0) => light_menu = Some(light_settings),
+                        Some(1) => timer_menu = true,
+                        Some(2) => {
                             setup = Some(Setup::default());
                             replacing_wifi = false;
                         }
-                        Some(4) => info_menu = true,
+                        Some(3) => info_menu = true,
                         _ => {}
                     }
                     redraw = true;
@@ -1160,16 +1486,19 @@ fn main() -> Result<()> {
                         brightness: percent,
                         twelve_hour: format,
                     } => {
-                        let index = BRIGHTNESS
-                            .iter()
-                            .position(|value| *value == percent)
-                            .ok_or("Brightness must be 15, 65, or 100.")?
-                            as u8;
-                        nvs.set_u8("brightness", index)
+                        if percent > 100 {
+                            return Err("Brightness must be from 0 to 100.");
+                        }
+                        let settings = LightSettings {
+                            percent,
+                            ..light_settings
+                        };
+                        settings
+                            .save(&mut nvs)
                             .map_err(|_| "Could not save brightness.")?;
+                        light_settings = settings;
                         nvs.set_u8(TIME_FORMAT_KEY, u8::from(format))
                             .map_err(|_| "Could not save time format.")?;
-                        brightness = index;
                         twelve_hour = format;
                     }
                     Command::Timezone { name } => {
@@ -1191,9 +1520,41 @@ fn main() -> Result<()> {
                         }
                     }
                     Command::AutoLight { enabled } => {
-                        nvs.set_u8(ambient::ENABLED_KEY, u8::from(enabled))
+                        let settings = LightSettings {
+                            automatic: enabled,
+                            ..light_settings
+                        };
+                        settings
+                            .save(&mut nvs)
                             .map_err(|_| "Could not save automatic dimming.")?;
+                        light_settings = settings;
                         light.enabled = enabled;
+                    }
+                    Command::DisplaySchedule {
+                        enabled,
+                        off,
+                        on,
+                        wake_seconds,
+                    } => {
+                        let schedule = DisplaySchedule {
+                            enabled,
+                            off,
+                            on,
+                            wake_seconds: wake_seconds.unwrap_or(display_schedule.wake_seconds),
+                        };
+                        if !(1..=display_schedule::MAX_WAKE_SECONDS)
+                            .contains(&schedule.wake_seconds)
+                        {
+                            return Err("Wake duration must be between 1 and 300 seconds.");
+                        }
+                        if !schedule.valid() {
+                            return Err(
+                                "Enter valid, different off and on times for an enabled schedule.",
+                            );
+                        }
+                        nvs.set_u32(display_schedule::KEY, schedule.pack())
+                            .map_err(|_| "Could not save display schedule.")?;
+                        display_schedule = schedule;
                     }
                     Command::CaptureLight { bright } => {
                         let reading = light.raw.ok_or("No light reading available.")?;
@@ -1231,6 +1592,7 @@ fn main() -> Result<()> {
                         sound,
                         snooze_minutes,
                         ring_seconds,
+                        bell_color: requested_bell_color,
                     } => {
                         if minute >= 1440 {
                             return Err("Select a valid alarm time.");
@@ -1245,9 +1607,20 @@ fn main() -> Result<()> {
                         }) {
                             return Err("Alarm duration must be between 1 and 600 seconds.");
                         }
+                        if requested_bell_color.is_some_and(|color| color > 0xff_ffff) {
+                            return Err("Select a valid RGB bell color.");
+                        }
                         alarm
                             .configure(&nvs, minute, enabled, sound, snooze_minutes, ring_seconds)
                             .map_err(|_| "Could not save alarm.")?;
+                        if let Some(color) =
+                            requested_bell_color.filter(|&color| color != bell_color)
+                        {
+                            nvs.set_u32(ALARM_BELL_COLOR_KEY, color)
+                                .map_err(|_| "Could not save bell color.")?;
+                            bell_color = color;
+                            canvas.palette[9] = rgb565(color);
+                        }
                     }
                     Command::TestAlarm => alarm.ring(Alert::Test),
                     Command::SnoozeAlarm => {
@@ -1327,13 +1700,52 @@ fn main() -> Result<()> {
             response = Some((reply, update()));
             redraw = true;
         }
-        let next_brightness = match light.target() {
+        let calculated_brightness = light.calculated_brightness();
+        let automatic_target = calculated_brightness.filter(|_| light.enabled);
+        let next_brightness = match automatic_target {
             Some(target) if light_sampled => {
                 target.clamp(applied_brightness.saturating_sub(4), applied_brightness + 4)
             }
             Some(_) => applied_brightness,
-            None => BRIGHTNESS[brightness as usize],
+            None => light_settings.percent,
         };
+        let schedule_active = display_schedule.active(
+            local
+                .as_ref()
+                .map(|time| (time.tm_hour * 60 + time.tm_min) as u16),
+        );
+        if schedule_active != was_scheduled_off {
+            log::info!("Display scheduled off: {schedule_active}");
+            was_scheduled_off = schedule_active;
+        }
+        let now = Instant::now();
+        let alert_active = alarm.alert().is_some();
+        let preview_brightness = match light_menu {
+            Some(draft) if !alert_active && schedule_menu.is_none() && !draft.automatic => {
+                draft.percent.max(15)
+            }
+            _ if schedule_active => automatic_target.unwrap_or(light_settings.percent),
+            _ => next_brightness,
+        };
+        // Scheduling only controls backlight PWM. Touch, network and clock tasks stay active.
+        let next_brightness = display_schedule::scheduled_backlight(
+            schedule_active,
+            now,
+            wake_until,
+            alert_active,
+            preview_brightness,
+        )
+        .unwrap_or_else(|| {
+            if preview_brightness == 0
+                && (light_menu.is_some()
+                    || alert_active
+                    || wake_until.is_some_and(|until| now < until))
+            {
+                15
+            } else {
+                preview_brightness
+            }
+        });
         if next_brightness != applied_brightness {
             set_backlight(&mut backlight, next_brightness)?;
             applied_brightness = next_brightness;
@@ -1342,18 +1754,29 @@ fn main() -> Result<()> {
             let mut snapshot = status.lock().unwrap();
             snapshot.hostname.clone_from(&hostname);
             snapshot.address = address;
-            snapshot.brightness = BRIGHTNESS[brightness as usize];
+            snapshot.brightness = light_settings.percent;
+            snapshot.display_schedule = (
+                display_schedule.enabled,
+                display_schedule.off,
+                display_schedule.on,
+                display_schedule.wake_seconds,
+            );
+            snapshot.display_schedule_active = schedule_active;
             snapshot.auto_light = light.enabled;
             snapshot.light_raw = light.raw;
+            snapshot.light_dark = light.dark;
+            snapshot.light_bright = light.bright;
             snapshot.light_error.clone_from(&light_error);
             snapshot.light_status = light.status();
             snapshot.applied_brightness = applied_brightness;
+            snapshot.automatic_target = automatic_target;
             snapshot.twelve_hour = twelve_hour;
             snapshot.timezone = zone.name;
             let [hour_tens, hour_ones, minute_tens, minute_ones, colon] = clock_colors;
             snapshot.digit_colors = [hour_tens, hour_ones, minute_tens, minute_ones];
             snapshot.colon_color = colon;
             snapshot.alarm = alarm.settings();
+            snapshot.bell_color = bell_color;
             snapshot.snooze_minutes = alarm.snooze_minutes();
             snapshot.alarm_ring_seconds = alarm.ring_seconds();
             snapshot.snooze_active = alarm.snooze_active();
@@ -1406,6 +1829,15 @@ fn main() -> Result<()> {
                     online,
                     Some((alert, time_visible)),
                 );
+            } else if let Some(draft) = schedule_menu {
+                draw_display_schedule(&mut canvas, draft, twelve_hour, schedule_save_failed);
+            } else if let Some(draft) = light_menu {
+                draft.draw(
+                    &mut canvas,
+                    calculated_brightness,
+                    applied_brightness,
+                    display_schedule.enabled,
+                );
             } else if time_format_menu {
                 draw_time_format(&mut canvas, twelve_hour);
             } else if alarm_menu {
@@ -1438,6 +1870,7 @@ fn main() -> Result<()> {
                     online,
                     None,
                 );
+                draw_alarm_bell(&mut canvas, alarm.settings().1);
             }
             present(&canvas)?;
             last_frame = Instant::now();

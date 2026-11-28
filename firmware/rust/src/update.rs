@@ -27,19 +27,26 @@ impl ImageMarker {
 }
 
 #[cfg(target_os = "espidf")]
-pub(crate) use device::{confirm_running, pending_verification, receive, slot_size};
+pub(crate) use device::{
+    confirm_running, pending_verification, receive, running_partition_label, slot_size,
+};
 
 #[cfg(target_os = "espidf")]
 mod device {
     use std::{
+        ffi::CStr,
         ptr,
         time::{Duration, Instant},
     };
 
-    use anyhow::{ensure, Result};
+    use anyhow::{ensure, Context, Result};
     use esp_idf_svc::{
         ota::{EspOta, SlotState},
-        sys::{esp_ota_get_app_partition_count, esp_ota_get_next_update_partition},
+        sys::{
+            esp_ota_abort, esp_ota_begin, esp_ota_end, esp_ota_get_app_partition_count,
+            esp_ota_get_next_update_partition, esp_ota_get_running_partition, esp_ota_handle_t,
+            esp_ota_set_boot_partition, esp_ota_write, EspError, OTA_WITH_SEQUENTIAL_WRITES,
+        },
     };
 
     use super::ImageMarker;
@@ -52,6 +59,14 @@ mod device {
         Some(next.size as usize)
     }
 
+    pub(crate) fn running_partition_label() -> Option<&'static str> {
+        // ESP-IDF owns this descriptor; it remains valid for the life of the application.
+        let partition = unsafe { esp_ota_get_running_partition().as_ref() }?;
+        unsafe { CStr::from_ptr(partition.label.as_ptr()) }
+            .to_str()
+            .ok()
+    }
+
     pub(crate) fn pending_verification() -> Result<bool> {
         Ok(EspOta::new()?.get_running_slot()?.state == SlotState::Unverified)
     }
@@ -61,10 +76,21 @@ mod device {
         Ok(())
     }
 
+    struct PendingUpdate(Option<esp_ota_handle_t>);
+
+    impl Drop for PendingUpdate {
+        fn drop(&mut self) {
+            if let Some(handle) = self.0.take() {
+                unsafe { esp_ota_abort(handle) };
+            }
+        }
+    }
+
     pub(crate) fn receive(
         length: usize,
         mut read: impl FnMut(&mut [u8]) -> Result<usize>,
     ) -> Result<()> {
+        log::info!("OTA upload started: {length} bytes");
         let deadline = Instant::now() + Duration::from_secs(120);
         let mut buffer = [0; 1024];
         let first = read(&mut buffer[..length.min(1024)])?;
@@ -75,25 +101,49 @@ mod device {
         let mut marker = ImageMarker::default();
         marker.inspect(&buffer[..first]);
 
-        let mut ota = EspOta::new()?;
-        let mut update = ota.initiate_update()?;
-        update.write(&buffer[..first])?;
+        let _ota = EspOta::new()?;
+        let partition = unsafe { esp_ota_get_next_update_partition(ptr::null()) };
+        let mut handle = 0;
+        // The ESP-IDF sequential mode erases sectors as each write reaches them.
+        EspError::convert(unsafe {
+            esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES as usize, &mut handle)
+        })
+        .context("Could not open the inactive OTA slot")?;
+        let mut pending = PendingUpdate(Some(handle));
+        let write = |bytes: &[u8]| {
+            EspError::convert(unsafe { esp_ota_write(handle, bytes.as_ptr().cast(), bytes.len()) })
+                .context("Could not write the inactive OTA slot")
+        };
+        write(&buffer[..first])?;
+        log::info!("OTA first chunk written");
         let mut remaining = length - first;
+        let mut next_report = 256 * 1024;
         while remaining != 0 {
             ensure!(Instant::now() < deadline, "Firmware upload timed out.");
             let size = remaining.min(buffer.len());
             let count = read(&mut buffer[..size])?;
             ensure!(count > 0, "Firmware upload ended early.");
             marker.inspect(&buffer[..count]);
-            update.write(&buffer[..count])?;
+            write(&buffer[..count])?;
             remaining -= count;
+            let written = length - remaining;
+            if written >= next_report {
+                log::info!("OTA progress: {written}/{length} bytes");
+                next_report += 256 * 1024;
+            }
         }
         ensure!(
             marker.found,
             "This image is missing the clock firmware identifier."
         );
-        // ESP-IDF checks the complete image before changing the next boot slot.
-        update.complete()?;
+        log::info!("OTA upload received; verifying image");
+        // esp_ota_end consumes the handle even if image validation fails.
+        pending.0 = None;
+        EspError::convert(unsafe { esp_ota_end(handle) })
+            .context("OTA image verification failed")?;
+        EspError::convert(unsafe { esp_ota_set_boot_partition(partition) })
+            .context("Could not select the verified OTA image")?;
+        log::info!("OTA image verified and selected for next boot");
         Ok(())
     }
 }

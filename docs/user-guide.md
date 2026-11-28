@@ -1,13 +1,13 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.3` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `0.3.23` on the original micro-USB ESP32-2432S028R.
 
 ## Choose an installation method
 
 | Starting point | Installation method |
 | --- | --- |
 | Firmware `0.2.0-alpha.10` or later | [Update over Wi-Fi](#update-firmware-over-wi-fi) to retain settings. |
-| Earlier clock firmware with settings to keep | [Install the two-slot layout over USB](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). |
+| USB update or recovery with settings to keep | [Flash over USB and preserve settings](technical-reference.md#4-flash-over-usb-and-preserve-settings). |
 | USB update with the same build in both slots | [Flash both OTA slots](technical-reference.md#flash-both-ota-slots-over-usb) to retain settings and replace both firmware copies. |
 | USB factory reset or clean installation | [Erase and flash a factory image](#flash-a-factory-image-on-macos) or [erase and reinstall from a local build](technical-reference.md#erase-the-board-and-reinstall-from-macos). |
 
@@ -21,7 +21,7 @@ This USB factory reset erases the entire flash, including both firmware slots, s
 
    ```sh
    PORT=/dev/cu.usbserial-XXXX
-   IMAGE=touch-clock-0.3.3-factory.bin
+   IMAGE=touch-clock-0.3.23-factory.bin
 
    test -r "$IMAGE" &&
      espflash erase-flash --chip esp32 --port "$PORT" &&
@@ -45,7 +45,7 @@ To recalibrate, press and hold the touchscreen while pressing **RESET**. Keep ho
 3. Tap **Connect** and wait for the attempt to finish. If it fails, correct the details and try again. You can also choose **Skip** and return to setup later by tapping **Wi-Fi** on the clock.
 4. After connecting, the clock saves the network and returns to the time and date screen. **Waiting for network time** appears until the first time sync.
 
-On later starts, the clock tries the saved network automatically. If the connection fails, the setup screen opens with the saved network name. The clock defaults to 65% backlight and 12-hour time on its first run. Brightness and time format changes are remembered. The default time zone is `America/New_York` (US Eastern).
+On later starts, the clock opens the clock face and retries the saved network in the background. Tap **Wi-Fi** if you need to change networks or re-enter credentials. The clock defaults to 65% backlight and 12-hour time on its first run. Brightness and time format changes are remembered. The default time zone is `America/New_York` (US Eastern).
 
 ## Set the time without Wi-Fi
 
@@ -63,12 +63,12 @@ The keyboard accepts printable ASCII. It supports open networks and compatible W
 
 The clock face shows the weekday, month, day, and four-digit year once the time is set.
 
-- Tap **Light** to cycle through 15%, 65%, and 100%.
+- Tap **Display** to open brightness settings. Tap **Auto** to turn automatic dimming on or off. With Auto off, slide left or right to set **0–100%**, then tap **Save**. At **0%**, tap once to wake the display temporarily, then tap **Display** again to edit it.
 - To change the time format, press and hold the time digits for about one second, lift your finger, and tap **12-hour** or **24-hour**. You can also set it under **Clock display → Brightness and time format** on the website.
-- Tap **Alarm** to edit the alarm time, enable the daily alarm, enable the optional speaker, or test the alarm. The factory alarm time is 07:00. The daily alarm starts disabled, with speaker output enabled for when you turn the alarm on. If you previously muted it, turn on **Speaker on** or check **Enable speaker for alerts** in web settings.
+- Tap the bell in the top-right corner to open the alarm settings. A slash through the bell means the daily alarm is off. Use the alarm screen to edit the alarm time, enable the daily alarm, enable the optional speaker, or test the alarm. The factory alarm time is 07:00. The daily alarm starts disabled, with speaker output enabled for when you turn the alarm on. If you previously muted it, turn on **Speaker on** or check **Enable speaker for alerts** in web settings.
 - When the daily alarm sounds, tap **Snooze** to silence it and have it sound again, or tap **Stop** to dismiss it. The time flashes one second on and one second off while the alarm is active. The alarm stops automatically after the configured duration. For speaker installation, see the [speaker wiring](technical-reference.md#speaker).
 
-On the website, go to **Alarm and timer → Daily alarm**. Set **Snooze minutes** to 1–60 minutes (default **9**) and **Alarm duration (seconds)** to 1–600 seconds (default **30**), then select **Save alarm**. The duration applies to the daily alarm, snoozed alarms, and **Test alarm**. The website shows the next alarm date and time using the clock’s local time zone and 12-hour or 24-hour format and indicates when snooze is active and when the alarm will sound again. You can also snooze a ringing daily alarm from this page. **Stop alert** cancels an active snooze. A pending snooze clears if the clock restarts.
+On the website, go to **Alarm and timer → Daily alarm**. Choose **Bell color** and select **Save alarm** to change the icon color. It defaults to yellow. Set **Snooze minutes** to 1–60 minutes (default **9**) and **Alarm duration (seconds)** to 1–600 seconds (default **30**), then select **Save alarm**. The duration applies to the daily alarm, snoozed alarms, and **Test alarm**. The website shows the next alarm date and time using the clock’s local time zone and 12-hour or 24-hour format and indicates when snooze is active and when the alarm will sound again. You can also snooze a ringing daily alarm from this page. **Stop alert** cancels an active snooze. A pending snooze clears if the clock restarts.
 
 ## Restore factory defaults
 
@@ -78,9 +78,9 @@ After restart, complete touch calibration, then set up Wi-Fi or set the time man
 
 ## Open the settings website
 
-After connecting to Wi-Fi, tap **Info** on the clock. Open the displayed HTTPS address using its hostname or IP address from a phone or computer on the same network. The local site uses HTTPS. An HTTP visit redirects to HTTPS. Use the IP address if the hostname does not resolve. The first time, enter the **eight-character setup password** displayed on the clock. The firmware version appears on the clock and website. The clock uses a self-signed certificate, so browsers will flag it until you trust that device's certificate. The [certificate verification steps](technical-reference.md#verify-the-web-certificate) show how to match it to the clock's USB serial log. A factory reset replaces the certificate and key.
+After connecting to Wi-Fi, tap **Info** on the clock. Open the displayed HTTPS address using its hostname or IP address from a phone or computer on the same network. The local site uses HTTPS. An HTTP visit redirects to HTTPS. Use the IP address if the hostname does not resolve. The first time, enter the **eight-character setup password** displayed on the clock. The firmware version appears on the clock and website. The **Info** screen also shows **Running** with the current application slot, such as `ota_0` or `ota_1`. The clock uses a self-signed certificate, so browsers will flag it until you trust that device's certificate. The [certificate verification steps](technical-reference.md#verify-the-web-certificate) show how to match it to the clock's USB serial log. A factory reset replaces the certificate and key.
 
-If Brave shows **Header fields are too long**, try the displayed HTTPS address in a private window or another browser. If the page opens, use **Firmware update** to install `0.2.0-alpha.16` or later. If the error persists, use the [settings-preserving USB flash procedure](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot).
+If Brave shows **Header fields are too long**, try the displayed HTTPS address in a private window or another browser. If the page opens, use **Firmware update** to install `0.2.0-alpha.16` or later. If the error persists, use the [settings-preserving USB flash procedure](technical-reference.md#4-flash-over-usb-and-preserve-settings).
 
 If **Clock digit colors** or **Indoor temperature and humidity** is missing after unlocking, check the version and open the address shown on the clock. Use the [installation table](#choose-an-installation-method) to choose an update method, then reload the page.
 
@@ -102,11 +102,19 @@ Under **Clock display → Time zone**, choose a city or **Etc/UTC** and select *
 3. Expose the sensor to the brightest room lighting you expect. Wait for the reading to settle, then select **Capture bright**.
 4. Check **Use the onboard light sensor** and select **Save dimming**.
 
-The clock saves both readings and gradually adjusts the backlight between 15% and 100%. If the two readings are too close, capture them again with a larger change in lighting. Tap **Light** on the clock to turn off automatic dimming and cycle the manual brightness.
+The clock saves both readings and gradually adjusts the backlight between 15% and 100%. If the two readings are too close, capture them again with a larger change in lighting. The clock and settings website share the saved Auto and manual brightness settings. On the website, use **Brightness and time format** for the manual slider and **Automatic dimming** for the Auto toggle and sensor calibration.
+
+While Auto is on, the **Display** screen and the website’s **Automatic dimming** section show **Auto target**. This is the brightness the sensor calculation calls for. The current backlight can take a few seconds to catch up. The website shows **Saved dark** and **Saved bright** in ADC counts. At the saved dark reading the target is 15%, and at the saved bright reading it is 100%. If the target stays high while covered, compare the live reading with the saved dark reference and recapture it after the live value settles.
+
+## Schedule display off hours
+
+On the clock, tap **Display → Off schedule**. Turn the schedule on, set the **Off** and **On** times, and tap **Save**. On the web page, go to **Clock display → Backlight and schedule → Display off schedule** and select **Save schedule** after editing.
+
+The schedule starts disabled with **11:00 PM off** and **7:00 AM on**. It uses the clock’s local time zone and starts working once the time is set. The schedule turns off the LCD backlight. Timekeeping, alarms, timers, touch input, and the website stay active. Tap the screen once to wake it for **30 seconds** during scheduled off hours. To change this, enter **Wake duration (seconds)** (1–300) in the same web schedule group and select **Save schedule**. The backlight turns off again when the wake duration expires if the schedule is still in its off period, even if a menu is open. Alerts also wake the display. At the scheduled on time, the clock returns to its saved manual brightness or automatic dimming.
 
 ## Change the clock digit colors
 
-In the settings website, open **Clock digit colors**. Choose **Digits and colon** and select **Save all colors** to apply one color to the whole time display. To set the colon or any numeral separately, use the **Colon (:)**, hour, and minute pickers and select **Save individual colors**. The clock remembers all five colors after restart.
+In the settings website, open **Clock digit colors**. Choose **Digits and colon** and select **Save all colors** to apply one color to the whole time display. To set the colon or any numeral separately, use the row of pickers in clock-face order (two hour digits, colon, two minute digits) and select **Save individual colors**. The clock remembers all five colors after restart.
 
 ## Show indoor temperature and humidity
 
@@ -128,9 +136,11 @@ When the countdown ends, the clock displays **Timer done** and flashes **00:00**
 
 ## Update firmware over Wi-Fi
 
-The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). That procedure keeps saved settings from an earlier version of this firmware.
+The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier version, first install it over USB using the [migration instructions](technical-reference.md#4-flash-over-usb-and-preserve-settings). That procedure keeps saved settings from an earlier version of this firmware.
+
+To watch the upload and reboot in Terminal, [open the USB serial monitor without flashing](technical-reference.md#monitor-the-clock-over-usb-without-flashing) before you start the update. If the clock restarts while idle, [capture the serial log to a file](technical-reference.md#capture-an-idle-reset).
 
 1. On the clock, tap **Info** (called **Web** in earlier firmware), open the displayed address, and unlock it.
 2. Under **Firmware update**, choose the [clock application .bin](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
-3. Select **Upload and restart**. Keep the clock powered until it restarts.
+3. Select **Upload and restart**. Keep the clock powered. The upload tab pauses settings requests during restart and reloads once the clock responds from a fresh boot. If it cannot confirm a restart, check the version under **Info** and reload the page manually.
 4. After the clock reconnects, tap **Info** and open the address it shows. When upgrading from an HTTP-only version, [verify the new HTTPS certificate](technical-reference.md#verify-the-web-certificate) before trusting it. Check the firmware version and unlock with your saved web password.

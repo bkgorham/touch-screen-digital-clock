@@ -1,8 +1,87 @@
 # Changelog
 
-## Unreleased
+## 0.3.23 (2026-11-27)
 
+- Matched the alarm bell color picker height and padding to the clock digit color pickers.
 - Removed the retired standalone ESPHome firmware, its build-cache ignore rule, and the obsolete ESPHome exception in the project license. Historical credits and release notes are retained.
+- Documented macOS serial monitoring without flashing and how to capture an idle reset.
+- Verified incremental OTA on a physical clock running `0.3.16`. The cause of the idle reset reported on `0.3.22` remains open.
+
+## 0.3.22 (2026-11-27)
+
+- Fixed an overlength NVS key that stopped the clock when saving a display schedule. The touchscreen now reports a schedule save failure without exiting the application.
+
+## 0.3.21 (2026-11-27)
+
+- Kept the display schedule limited to the backlight, made temporary wake brighter, and reapplied scheduled blanking when its wake duration expires even with a menu open.
+
+## 0.3.20 (2026-11-27)
+
+- Replaced enlarged bitmap digits with native-size, antialiased Roboto Mono digits on the clock and timer.
+
+## 0.3.19 (2026-11-27)
+
+- Set scheduled touch wake to 30 seconds by default and made it configurable under the web display schedule.
+
+## 0.3.18 (2026-11-27)
+
+- Renamed Light to Display and added a saved daily display-off schedule on the clock and website. The schedule defaults to disabled with 11:00 PM off and 7:00 AM on.
+
+## 0.3.17 (2026-11-27)
+
+- Centered the colon vertically between the large digits on the clock and countdown displays.
+
+## 0.3.16 (2026-11-27)
+
+- Switched OTA to incremental flash erases and added serial logging for upload, flash-writing progress, and image verification.
+
+## 0.3.15 (2026-11-27)
+
+- Matched the height and padding of the shared and individual clock color pickers.
+
+## 0.3.14 (2026-11-27)
+
+- Made the clock-face bell yellow by default and added a saved Bell color picker to the Daily alarm settings.
+
+## 0.3.13 (2026-11-27)
+
+- Close the OTA upload connection after success, pause settings polling during reboot, and reload the upload tab when the clock responds from a new boot.
+
+## 0.3.12 (2026-11-27)
+
+- Reduced the clock-face bell to about 75% of its previous size and made it red.
+
+## 0.3.11 (2026-11-27)
+
+- Increased HTTPS task stack space and enabled stack watchpoint reporting to investigate a crash during a TLS handshake. The first successful settings request logs the task’s minimum free stack.
+
+## 0.3.10 (2026-11-27)
+
+- Replaced the clock-face Alarm button with a tappable bell that shows whether the daily alarm is enabled.
+
+## 0.3.9 (2026-11-27)
+
+- Arranged the individual color pickers in one row matching the clock face.
+
+## 0.3.8 (2026-11-27)
+
+- Restore saved Wi-Fi in the background on startup. A failed first attempt no longer opens the setup form and suspends automatic retries. Log whether credentials are present without printing them.
+
+## 0.3.7 (2026-11-27)
+
+- Show saved dark and bright sensor references on the settings site to help diagnose automatic dimming.
+
+## 0.3.6 (2026-11-27)
+
+- Added the running OTA partition to the clock’s Info screen.
+
+## 0.3.5 (2026-11-27)
+
+- Show the calculated automatic backlight target separately from the applied level on the clock and website.
+
+## 0.3.4 (2026-11-27)
+
+- Replaced the Light button’s cycling behavior with a saved Auto toggle and a 0–100% brightness slider shared with web settings. Added touch wake at 0%.
 
 ## 0.3.3 (2026-11-27)
 

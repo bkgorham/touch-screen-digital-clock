@@ -38,11 +38,8 @@ impl Ambient {
         true
     }
 
-    pub(crate) fn target(&self) -> Option<u32> {
-        if self.enabled {
-            return brightness(self.raw?, self.dark?, self.bright?);
-        }
-        None
+    pub(crate) fn calculated_brightness(&self) -> Option<u32> {
+        brightness(self.raw?, self.dark?, self.bright?)
     }
 
     pub(crate) fn status(&self) -> &'static str {
@@ -82,6 +79,8 @@ mod tests {
             assert_eq!(brightness(bright, dark, bright), Some(100));
             assert_eq!(brightness(1400, dark, bright), Some(57));
         }
+        assert_eq!(brightness(75, 75, 2), Some(15));
+        assert_eq!(brightness(2, 75, 2), Some(100));
         assert_eq!(brightness(0, 2400, 400), Some(100));
         assert_eq!(brightness(4095, 2400, 400), Some(15));
         assert_eq!(brightness(1000, 1000, 1005), None);

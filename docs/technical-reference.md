@@ -1,6 +1,8 @@
 # Technical reference
 
-This reference covers firmware `0.3.3` on `main`.
+This reference covers firmware `0.3.23` on `main`.
+
+To update or recover a clock over USB while keeping its configuration, go directly to [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings).
 
 ## Hardware
 
@@ -33,9 +35,11 @@ On either bare four-pin sensor, with the grille facing you and the pins down, th
 
 ### Ambient light
 
-The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The light reading is relative and uncalibrated in lux. The settings page reports ADC setup and read failures with their ESP-IDF error name. The firmware logs setup failures and changes in read error state over USB. Each sample averages successful conversions in an eight-read batch.
+The board's photoresistor is wired to GPIO34 on ADC1. The firmware samples and smooths the raw ADC reading, with higher PWM duty representing a brighter backlight. Two saved reference readings map the light level to 15–100% backlight brightness and account for board and enclosure differences. The firmware uses the manual setting when automatic dimming is disabled, calibration is incomplete, or the ADC reading is unavailable. The Display screen previews manual adjustments and saves Auto and manual brightness together in NVS. Earlier installations retain their saved brightness and Auto mode on upgrade. Manual brightness can be set from 0–100%. At manual 0%, tapping the screen wakes it for ten seconds and consumes the first touch. During scheduled off hours, touch wake defaults to 30 seconds and can be set to 1–300 seconds in web settings. Alerts also wake the screen. The clock and web UI report the calculated automatic brightness separately from the applied backlight level, which changes gradually. The light reading is relative and uncalibrated in lux. The settings page reports ADC setup and read failures with their ESP-IDF error name. The firmware logs setup failures and changes in read error state over USB. Each sample averages successful conversions in an eight-read batch.
 
 Give the onboard photoresistor an opening or a clear light pipe to the room. An opaque divider helps keep the display backlight out of that path.
+
+The optional display-off schedule saves its enabled flag, local off and on minutes, and wake duration together in NVS. Saved schedules from earlier firmware use 30 seconds until a different duration is saved. Its interval includes the off minute and excludes the on minute, with overnight intervals wrapping at midnight. It leaves the backlight off during the interval except for touch wake or active alerts. The wake deadline uses a monotonic clock and applies even with a settings menu open. Scheduled wake uses a minimum backlight level of 35% so the display remains readable. The schedule waits for a valid local time.
 
 ### Hardware document sources
 
@@ -43,7 +47,9 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors and five configurable clock colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors, six configurable colors for the digits, colon, and bell, and five intermediate edge colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+
+The clock and countdown use native-size 50 × 65 pixel glyphs rasterized from Roboto Mono. The packed bitmap stores three coverage levels for digits, colon, and dash. The license for these glyphs is included with the firmware source. [Roboto Mono project](https://github.com/googlefonts/RobotoMono) · [Font license](../firmware/rust/src/RobotoMono-OFL.txt)
 
 Wi-Fi operates in station mode. The first-boot screen collects the SSID and password locally, and the application commits the pair in a single NVS entry after association and IP setup succeed. Opening the setup screen keeps the current connection until the user requests a change. Failed replacement attempts leave the saved pair available for recovery. **Forget Wi-Fi** clears that NVS entry and stops the station.
 
@@ -51,7 +57,7 @@ The on-screen time editor sets the local date and time using the configured POSI
 
 The alarm matches the local hour and minute once per day. Its duration is stored in NVS, defaults to 30 seconds, and applies to daily, snoozed, and test alarms. While an alarm is active, the time and AM/PM indicator alternate between visible and hidden once per second using the monotonic elapsed time. The alarm controls stay visible. The snooze interval is saved in NVS and defaults to nine minutes. The pending snooze uses a monotonic deadline in memory, so clock corrections affect the displayed next local time while preserving the delay. The status endpoint reports the next scheduled local date and time in the configured 12-hour or 24-hour format, ringing state, and pending snooze. Daily alarms take priority over test and timer alerts. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts. Alternate LCD profiles are pending.
 
-The settings website is served by ESP-IDF over local HTTPS when the station has an IP address and the clock has saved Wi-Fi credentials. The **Info** screen shows the hostname, HTTPS address, and firmware version. Its **Set time** button opens the local time editor even when the clock is offline. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address. Automatic Wi-Fi recovery distinguishes losing association from waiting on DHCP. It retries association if the radio link drops. If the station stays associated without an IP address for 45 seconds, it restarts the DHCP client while keeping the Wi-Fi association. It waits another 45 seconds before retrying DHCP. The USB serial log reports the firmware version, reset reason, Wi-Fi state transitions, and station disconnect reason code and RSSI. The ESP-IDF legacy PCNT, I²C, and timer-group messages are startup deprecation warnings. Use the station-disconnect line to investigate a radio link loss.
+The settings website is served by ESP-IDF over local HTTPS when the station has an IP address and the clock has saved Wi-Fi credentials. The **Info** screen shows the hostname, HTTPS address, and firmware version. Its **Set time** button opens the local time editor even when the clock is offline. The default hostname uses the full station MAC address, is applied before DHCP, and is advertised as `<hostname>.local` via mDNS when available. A custom hostname is saved in NVS and takes effect after restart. If multicast discovery is unavailable, use the displayed IP address. Booting with saved Wi-Fi opens the clock face immediately and restores the station through the background recovery loop. Automatic Wi-Fi recovery distinguishes losing association from waiting on DHCP. It retries association if the radio link drops. If the station stays associated without an IP address for 45 seconds, it restarts the DHCP client while keeping the Wi-Fi association. It waits another 45 seconds before retrying DHCP. The USB serial log reports the firmware version, reset reason, Wi-Fi state transitions, and station disconnect reason code and RSSI. The ESP-IDF legacy PCNT, I²C, and timer-group messages are startup deprecation warnings. Use the station-disconnect line to investigate a radio link loss.
 
 On first connection, the firmware generates and saves an eight-character setup password. Authenticated requests require the current password. A custom password replaces the setup password with a salted SHA-256 digest in NVS. The clock displays only the initial setup password, and the password is sent only to the HTTPS settings endpoint. The HTML, CSS, and JavaScript are embedded in the firmware. The device loop applies all settings changes from touch and HTTP. Wi-Fi provisioning stays on the clock. The 12/24-hour format uses the same saved setting from the website and the touchscreen picker. Holding the time digits for 750 ms opens the picker. A separate tap confirms the selection. The website sends factory reset through the authenticated settings endpoint after browser confirmation. It clears the application’s NVS namespace, including the certificate and key, then replies before restarting into first-run setup. Reset is blocked during a firmware upload or pending OTA verification. The four digit colors and the colon color are saved together in NVS as five 24-bit RGB values and converted to RGB565 for rendering. On upgrade, the firmware reads the earlier digit colors and gives the colon its original foreground color.
 
@@ -75,6 +81,33 @@ openssl s_client -connect "$CLOCK_IP:443" </dev/null 2>/dev/null |
   openssl x509 -out clock-cert.pem
 openssl x509 -in clock-cert.pem -noout -sha256 -fingerprint
 ```
+
+### Monitor the clock over USB without flashing
+
+Connect the clock to your Mac with a USB data cable. Run `ls /dev/cu.*` to identify the port, then substitute your port in this command.
+
+```sh
+espflash monitor --port /dev/cu.usbserial-XXXX --baud 115200
+```
+
+This opens the serial console without writing firmware or erasing settings. It can restart the clock when it connects. Wait for the clock to come online, then start the OTA upload from **Device → Firmware update** in the browser. Keep the monitor open through the upload and reboot. If the update fails, capture the last `OTA` line and any panic or backtrace that follows. Press **Ctrl+C** to exit.
+
+### Diagnose a reboot during HTTPS
+
+If opening settings triggers a reboot, [open the USB monitor](#monitor-the-clock-over-usb-without-flashing) and capture the serial log starting before the browser connects and continuing through the next startup. Include the firmware version, the panic and backtrace, and any `HTTPS task minimum free stack after handshake` or stack watchpoint line. The HTTPS task reserves 16 KiB of stack and logs its minimum free stack on the first settings page request. For USB recovery, [flash one slot while preserving settings](#4-flash-over-usb-and-preserve-settings) so the other firmware copy stays available.
+
+### Capture an idle reset
+
+To record the time leading up to a reset, start the USB monitor with macOS `script`. Substitute the port shown by `ls /dev/cu.*`.
+
+```sh
+script -q "$HOME/Desktop/clock-idle-$(date +%Y%m%d-%H%M%S).log" \
+  espflash monitor --port /dev/cu.usbserial-XXXX --baud 115200
+```
+
+Keep the monitor open while the clock is idle. For a display-schedule test, close the clock’s browser tabs and let it reach the scheduled on time. If the clock resets, preserve the lines before the panic, the panic and backtrace, and the next boot’s version and reset reason. Note whether the browser was open and whether the log reached `Display scheduled off: false`.
+
+In one capture on `0.3.22`, the clock registered a scheduled wake tap and connected to Wi-Fi while the backlight was scheduled off. The last event before an idle panic was the end of the off interval. Earlier TLS errors and a corrupted backtrace left the trigger unconfirmed.
 
 ## Build and flash from source
 
@@ -134,15 +167,17 @@ cd touch-screen-digital-clock/firmware/rust
 From `firmware/rust`, set a build output path without spaces **before** running Cargo. This also works from a checkout whose name contains spaces, such as `Touch Screen Digital Clock`.
 
 ```sh
-export CARGO_TARGET_DIR=/tmp/touch-clock-alpha16-build
+export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
-### 4. Install the OTA layout over USB and verify boot
+<a id="4-install-the-ota-layout-over-usb-and-verify-boot"></a>
 
-Use this USB step for a new board, an upgrade from a single-slot build, or when you need to update over USB while keeping saved settings. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from an earlier build of this firmware. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
+### 4. Flash over USB and preserve settings
+
+Use this USB command to update or recover a clock while keeping Wi-Fi, calibration, the HTTPS certificate, and other saved settings. It also works for a new board or an upgrade from a single-slot build. It installs the new bootloader and partition table, flashes the application to `ota_0`, and clears the OTA selection data. The old and new layouts use the same NVS partition at `0x9000`, so this command preserves settings from an earlier build of this firmware. Use the new build directory above to avoid reusing a bootloader or partition table from the earlier layout.
 
 Plug in the board with a USB data cable. Run `ls /dev/cu.*` to identify the port that appears. Stay in `firmware/rust` in the same Terminal session so the flash command uses the same build output directory. In a new session, repeat the `CARGO_TARGET_DIR` export before flashing.
 
@@ -155,7 +190,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.23 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -178,7 +213,7 @@ flash_slot --after no-reset --erase-parts otadata --target-app-partition ota_0 &
   flash_slot --monitor --target-app-partition ota_1
 ```
 
-The first write installs the firmware in `ota_0` and leaves the board in the bootloader. The second writes `ota_1`, restarts, and opens the serial monitor. Verify both writes report **Flashing has completed!**, then check the firmware version in the startup log or under **Info**. If the `ota_1` write fails, retry the second command. The successfully written `ota_0` remains available after a reset.
+The first write installs the firmware in `ota_0` and leaves the board in the bootloader. The second writes `ota_1`, restarts, and opens the serial monitor. Verify both writes report **Flashing has completed!**, then check the firmware version in the startup log or under **Info**. The **Running** label under **Info** shows which slot booted. If the `ota_1` write fails, retry the second command. The successfully written `ota_0` remains available after a reset.
 
 ## Erase the board and reinstall from macOS
 
@@ -199,7 +234,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.3 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-install-the-ota-layout-over-usb-and-verify-boot).
+Check the serial log for `Clock firmware 0.3.23 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -214,10 +249,10 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.3-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.23-factory.bin
 ```
 
-Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [two-slot installation procedure](#4-install-the-ota-layout-over-usb-and-verify-boot).
+Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
 
 ## Build an OTA update file
 
@@ -233,7 +268,7 @@ espflash save-image --chip esp32 --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-ota.bin
 ```
 
-The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot, verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted.
+The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot and erases flash sectors incrementally while writing. The USB serial log reports upload start, the first write, progress, and verification. After the transfer, it verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted. A successful upload response requests that the browser close its connection. The upload tab pauses normal polling, waits eight seconds, then probes with bounded HEAD requests until it sees a new boot identifier. A reload displays the version that actually booted.
 
 The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. An OTA boot is confirmed after initial hardware setup and at least three successful LCD refreshes over at least three seconds. A reset before confirmation allows the rollback-enabled bootloader to select the previous valid application. Internet access is unnecessary for the startup check. USB remains available for recovery. [ESP-IDF OTA and rollback](https://docs.espressif.com/projects/esp-idf/en/v5.4/esp32/api-reference/system/ota.html)
 
@@ -244,12 +279,12 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 3. Try an incorrect password. Verify that the device shows the failure and lets you retry. Connect successfully, wait for time sync, and reboot to verify automatic reconnect.
 4. Open **Wi-Fi** and try an incorrect replacement password. Cancel and verify that the original network reconnects. Confirm that **Forget Wi-Fi** returns the device to setup and retains display and alarm settings.
 5. After time sync, disconnect the access point and verify that timekeeping continues. Restore the access point and verify reconnection. On a test network, delay DHCP for more than 45 seconds and verify that the clock retries IP acquisition without dropping association.
-6. Verify the brightness controls. Press and hold the time digits to open the time format picker, select **24-hour**, and verify that the clock and website show the saved format after reboot. Verify scheduled alarm, speaker test, and settings restoration after reboot. With the speaker enabled, set a short alarm duration and verify that **Test alarm** sounds for that duration while the time flashes once per second. Then snooze a daily alarm, verify the website reports the new time, and confirm the speaker sounds again. Check both time formats and confirm the next alarm and snooze time show AM/PM only in 12-hour mode. Stop the alarm and verify the site shows the next daily occurrence.
+6. Verify the brightness controls. Press and hold the time digits to open the time format picker, select **24-hour**, and verify that the clock and website show the saved format after reboot. Tap the bell on the clock face to open the alarm settings. Check that it shows a slash when the alarm is disabled. Verify scheduled alarm, speaker test, and settings restoration after reboot. With the speaker enabled, set a short alarm duration and verify that **Test alarm** sounds for that duration while the time flashes once per second. Then snooze a daily alarm, verify the website reports the new time, and confirm the speaker sounds again. Check both time formats and confirm the next alarm and snooze time show AM/PM only in 12-hour mode. Stop the alarm and verify the site shows the next daily occurrence.
 7. Open **Info**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Apply one color with **Save all colors** and verify both digits and colon change. Then set distinct colors for the colon and numerals, including red and blue. Confirm all five colors survive reboot.
 8. Set a valid ZIP code and confirm the website shows the city and state and a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
 9. Save a default duration on the website and verify it survives reboot. Test both ten-minute buttons on the clock. Start a short countdown from the browser, pause and resume it from the clock, verify that the running and paused countdown uses clock-size digits, then check that completion flashes `00:00` and plays the optional speaker tone for the configured duration. Repeat with **Cancel** and verify that the timer does not alert.
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
-11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that **Light** restores manual control and that the calibration survives reboot.
+11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that the **Display** screen toggles Auto and saves the manual slider position. Verify website synchronization, tap-to-wake at 0%, and retention after reboot. Test the display-off schedule from both interfaces, including an interval across midnight, temporary wake, and restoration of normal brightness at the on time.
 12. Upgrade a single-slot clock build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.
 13. Upload an application binary over Wi-Fi and confirm the new version on the clock. Try an invalid or interrupted upload and verify that the prior build still runs. On a test unit, reset a newly updated application before it confirms startup to verify rollback.
 14. Confirm that a new installation shows an eight-character setup password. Change it in the website, verify that the old password is rejected and the display no longer shows it, then reboot and verify the new password still works.
