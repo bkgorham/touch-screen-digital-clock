@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crate::{
+    draw_large_digits,
     setup::{key, label},
     Canvas, ACCENT, BACKGROUND, FOREGROUND, KEY,
 };
@@ -103,18 +104,15 @@ impl Timer {
         let (state, seconds) = self.state();
         canvas.reset(BACKGROUND);
         label(canvas, 160, 31, "Countdown timer", ACCENT, true);
-        label(
-            canvas,
-            160,
-            72,
-            &format!("{:02}:{:02}  {state}", seconds / 60, seconds % 60),
-            FOREGROUND,
-            true,
-        );
+        let duration = format!("{:02}:{:02}", seconds / 60, seconds % 60);
         if state == "Ready" {
+            label(canvas, 160, 72, &duration, FOREGROUND, true);
             for (x, y, width, name, _) in ADJUST_BUTTONS {
                 key(canvas, x, y, width, ADJUST_HEIGHT, name, KEY);
             }
+        } else {
+            draw_large_digits(canvas, &duration);
+            label(canvas, 160, 162, state, FOREGROUND, true);
         }
         key(canvas, 10, 191, 92, 40, "Back", KEY);
         if state != "Ready" {

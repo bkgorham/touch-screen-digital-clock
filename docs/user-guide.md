@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.0` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `0.3.3` on the original micro-USB ESP32-2432S028R.
 
 ## Choose an installation method
 
@@ -8,22 +8,27 @@ This guide covers firmware `0.3.0` on the original micro-USB ESP32-2432S028R.
 | --- | --- |
 | Firmware `0.2.0-alpha.10` or later | [Update over Wi-Fi](#update-firmware-over-wi-fi) to retain settings. |
 | Earlier clock firmware with settings to keep | [Install the two-slot layout over USB](technical-reference.md#4-install-the-ota-layout-over-usb-and-verify-boot). |
-| New board or clean installation | [Flash a factory image](#flash-a-factory-image-on-macos) or [build and flash from source](technical-reference.md#build-and-flash-from-source). |
+| USB update with the same build in both slots | [Flash both OTA slots](technical-reference.md#flash-both-ota-slots-over-usb) to retain settings and replace both firmware copies. |
+| USB factory reset or clean installation | [Erase and flash a factory image](#flash-a-factory-image-on-macos) or [erase and reinstall from a local build](technical-reference.md#erase-the-board-and-reinstall-from-macos). |
 
 ## Flash a factory image on macOS
 
-Writing the merged factory image at offset `0x0` clears saved settings. Use the USB migration above if you need to keep them.
+This USB factory reset erases the entire flash, including both firmware slots, saved Wi-Fi, calibration, and the HTTPS certificate. It then installs the merged factory image at offset `0x0`, with the application in `ota_0`. Use a settings-preserving USB update from the table above to retain your configuration.
 
 1. Install `espflash` using the [macOS prerequisites](technical-reference.md#1-install-the-macos-prerequisites) and [ESP32 tool installation](technical-reference.md#2-install-the-esp32-build-and-flash-tools).
 2. Obtain the merged factory image. For a source checkout, see [Build a factory image](technical-reference.md#build-a-factory-image).
-3. Connect the board with a USB data cable. Run `ls /dev/cu.*` and identify the new port. Run the following from the directory containing the image and replace the example port with your board's port.
+3. Connect the board with a USB data cable. Run `ls /dev/cu.*` and identify the new port. Exit any serial monitor with **Ctrl+C**. Run the following from the directory containing the image and replace the example port with your board’s port.
 
    ```sh
-   espflash write-bin --chip esp32 --port /dev/cu.usbserial-XXXX \
-     0x0 touch-clock-0.3.0-factory.bin
+   PORT=/dev/cu.usbserial-XXXX
+   IMAGE=touch-clock-0.3.3-factory.bin
+
+   test -r "$IMAGE" &&
+     espflash erase-flash --chip esp32 --port "$PORT" &&
+     espflash write-bin --chip esp32 --port "$PORT" 0x0 "$IMAGE"
    ```
 
-4. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then follow the calibration and setup steps below.
+4. Wait for flashing to finish. Press **RESET** if the board does not restart automatically, then verify that touch calibration and first-run setup appear. If the board was erased and the write failed, retry just the `espflash write-bin` command.
 
 If the tool stays at **Connecting…**, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry.
 
@@ -63,13 +68,13 @@ The clock face shows the weekday, month, day, and four-digit year once the time 
 - Tap **Alarm** to edit the alarm time, enable the daily alarm, enable the optional speaker, or test the alarm. The factory alarm time is 07:00. The daily alarm starts disabled, with speaker output enabled for when you turn the alarm on. If you previously muted it, turn on **Speaker on** or check **Enable speaker for alerts** in web settings.
 - When the daily alarm sounds, tap **Snooze** to silence it and have it sound again, or tap **Stop** to dismiss it. The time flashes one second on and one second off while the alarm is active. The alarm stops automatically after the configured duration. For speaker installation, see the [speaker wiring](technical-reference.md#speaker).
 
-On the website, go to **Alarm and timer → Daily alarm**. Set **Snooze minutes** to 1–60 minutes (default **9**) and **Alarm duration (seconds)** to 1–600 seconds (default **30**), then select **Save alarm**. The duration applies to the daily alarm, snoozed alarms, and **Test alarm**. The website shows the next alarm date and time in the clock’s local time zone and indicates when snooze is active and when the alarm will sound again. You can also snooze a ringing daily alarm from this page. **Stop alert** cancels an active snooze. A pending snooze clears if the clock restarts.
+On the website, go to **Alarm and timer → Daily alarm**. Set **Snooze minutes** to 1–60 minutes (default **9**) and **Alarm duration (seconds)** to 1–600 seconds (default **30**), then select **Save alarm**. The duration applies to the daily alarm, snoozed alarms, and **Test alarm**. The website shows the next alarm date and time using the clock’s local time zone and 12-hour or 24-hour format and indicates when snooze is active and when the alarm will sound again. You can also snooze a ringing daily alarm from this page. **Stop alert** cancels an active snooze. A pending snooze clears if the clock restarts.
 
 ## Restore factory defaults
 
 Open and unlock the settings website from the address under **Info**. Under **Device → Factory reset**, select **Erase settings and restart**, then confirm in the browser. Factory reset clears saved Wi-Fi, the web password, the custom hostname, the HTTPS certificate and private key, touch and light calibration, sensor settings, clock colors, and alarm settings. The current firmware stays installed.
 
-After restart, complete touch calibration, then set up Wi-Fi or set the time manually. The clock returns to 12-hour time and 65% brightness. After connecting to Wi-Fi, the clock generates a new HTTPS certificate and shows a new setup password under **Info**. If you cannot reach the settings website, [erase and reinstall over USB](technical-reference.md#erase-the-board-and-reinstall-from-macos).
+After restart, complete touch calibration, then set up Wi-Fi or set the time manually. The clock returns to 12-hour time and 65% brightness. After connecting to Wi-Fi, the clock generates a new HTTPS certificate and shows a new setup password under **Info**. For a full USB factory reset, including erasing and reinstalling the firmware, follow [Flash a factory image on macOS](#flash-a-factory-image-on-macos). This also works when the website is unreachable.
 
 ## Open the settings website
 
@@ -115,11 +120,11 @@ Open **Outdoor temperature** in the settings website, enter a five-digit US ZIP 
 
 ## Use the countdown timer
 
-Under **Alarm and timer → Default countdown duration**, enter minutes and seconds and select **Save default duration**. The factory default is **5:00**. Your saved duration survives a restart and is used for the next countdown. Saving a default leaves an active or paused countdown alone.
+Under **Alarm and timer → Countdown timer**, edit the displayed time when the timer is **Ready**. Enter minutes and seconds as `MM:SS`, from **00:01** to **99:59**. Select **Start** for a one-time countdown or **Save as default** to reuse that duration. The factory default is **05:00**, and the saved default survives a restart. The same field shows the remaining time while the timer is running or paused.
 
-Tap **Timer** on the clock or open **Countdown timer** on the website. Set a duration from 1 second to 99 minutes 59 seconds, then select **Start**. On the clock, use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel it from either place. The clock keeps counting when you return to the clock face or close the website.
+On the clock, tap **Timer**. Use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel from either place. While the countdown is running or paused, the Timer screen uses the same large digits as the clock face. The clock keeps counting when you return to the clock face or close the website.
 
-When the countdown ends, the clock displays **Timer done** and flashes the time one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it under **Alarm and timer → Timer alert duration** (1–600 seconds). Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save alert duration**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
 
 ## Update firmware over Wi-Fi
 

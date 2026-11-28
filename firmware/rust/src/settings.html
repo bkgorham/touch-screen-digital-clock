@@ -6,6 +6,7 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <style>
 :root{color-scheme:dark;background:#101a22;color:#edf6f8;font:16px system-ui}body{max-width:42rem;margin:auto;padding:1rem}h2{font-size:1.25rem;margin-top:0}h3,h4{font-size:1rem;margin:.4rem 0}section,#unlock{border:1px solid #385463;border-radius:.65rem;padding:1rem;margin:.85rem 0}section form+form{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}nav{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:.6rem 0}nav a{color:#85dece}label{display:block;margin:.6rem 0}button,input,select{font:inherit;padding:.45rem;margin:.15rem;border-radius:.3rem}input[type=checkbox]{vertical-align:middle}button{background:#72d4c2;color:#10201d;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:default}output{display:block;min-height:1.5em;color:#85dece}p{margin:.5em 0}
+#countdown{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}#countdown form+form{border-top:0;margin-top:.5rem;padding-top:0}
 </style>
 <main>
 <h1>Clock settings</h1>
@@ -72,26 +73,22 @@
 <button type="button" id="snooze" disabled>Snooze</button>
 <button type="button" id="stop">Stop alert</button>
 </form>
+<div id="countdown" role="group" aria-labelledby="countdownHeading">
+<h3 id="countdownHeading">Countdown timer</h3>
 <form id="timer">
-<h3>Countdown timer</h3>
-<p id="remaining"></p>
-<label>Minutes <input id="minutes" type="number" min="0" max="99" value="5" required></label>
-<label>Seconds <input id="seconds" type="number" min="0" max="59" value="0" required></label>
-<button>Start</button>
+<label><span id="remaining">Ready</span>
+<input id="timerDuration" type="text" size="5" maxlength="5" pattern="[0-9]{2}:[0-5][0-9]" value="05:00" aria-label="Countdown duration, minutes and seconds" title="Enter MM:SS, from 00:01 to 99:59" required>
+</label>
+<button id="startTimer" value="timer_start">Start</button>
+<button id="saveTimerDefault" value="timer_default">Save as default</button>
 <button type="button" id="pause">Pause</button>
 <button type="button" id="cancel">Cancel</button>
 </form>
-<form id="timerDefault">
-<h3>Default countdown duration</h3>
-<label>Minutes <input id="defaultMinutes" type="number" min="0" max="99" required></label>
-<label>Seconds <input id="defaultSeconds" type="number" min="0" max="59" required></label>
-<button>Save default duration</button>
-</form>
 <form id="timerAlert">
-<h3>Timer alert duration</h3>
-<label>Seconds <input id="timerAlertSeconds" type="number" min="1" max="600" required></label>
-<button>Save timer alert duration</button>
+<label>Alert duration (seconds) <input id="timerAlertSeconds" type="number" min="1" max="600" required></label>
+<button>Save alert duration</button>
 </form>
+</div>
 </section>
 <section id="environment">
 <h2>Environment</h2>
@@ -150,16 +147,12 @@ const $ = id => document.getElementById(id);
 let access = sessionStorage.getItem('clockCode') || '';
 let working = false;
 let activeHostname = '';
-let defaultTimerSeconds = 300;
+let timerReadySeconds = null;
 let version = 0;
 const hexColor = value => '#' + value.toString(16).padStart(6, '0');
 const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
-function fillTimerDuration(minutes, seconds, duration) {
-  $(minutes).value = Math.floor(duration / 60);
-  $(seconds).value = duration % 60;
-}
 function lock(message = '') {
   version++;
   access = '';
@@ -186,10 +179,7 @@ async function refresh(all = false) {
   const requestVersion = version;
   const state = await (await api('/api/status')).json();
   if (requestVersion !== version) return;
-  defaultTimerSeconds = state.timer_default;
   if (all) {
-    fillTimerDuration('minutes', 'seconds', defaultTimerSeconds);
-    fillTimerDuration('defaultMinutes', 'defaultSeconds', defaultTimerSeconds);
     activeHostname = state.hostname;
     $('hostname').value = activeHostname;
     $('brightness').value = state.brightness;
@@ -228,9 +218,19 @@ async function refresh(all = false) {
   $('outdoorLocation').hidden = !state.weather_location;
   $('outdoor').textContent = state.temperature === null ? state.weather :
     state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
-  $('remaining').textContent = state.timer_done ? 'Timer done' : state.timer[0] + ' · ' + time(state.timer[1]);
-  $('pause').textContent = state.timer[0] === 'Paused' ? 'Resume' : 'Pause';
-  $('pause').disabled = $('cancel').disabled = state.timer[0] === 'Ready';
+  const [timerState, remaining] = state.timer;
+  const runningOrPaused = timerState !== 'Ready';
+  const editable = !runningOrPaused && !state.timer_done;
+  const duration = $('timerDuration');
+  $('remaining').textContent = state.timer_done ? 'Timer done' : timerState;
+  duration.readOnly = !editable;
+  if (!editable || all || timerReadySeconds === null || duration.value === time(timerReadySeconds)) {
+    duration.value = time(state.timer_done ? 0 : remaining);
+  }
+  timerReadySeconds = editable ? remaining : null;
+  $('startTimer').disabled = $('saveTimerDefault').disabled = !editable;
+  $('pause').textContent = timerState === 'Paused' ? 'Resume' : 'Pause';
+  $('pause').disabled = $('cancel').disabled = !runningOrPaused;
   $('controls').hidden = false;
   $('unlock').hidden = true;
 }
@@ -291,13 +291,15 @@ submit('indoor', () => ({action:'indoor', model:$('indoorModel').value}));
 submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
 $('timer').onsubmit = event => {
   event.preventDefault();
-  const seconds = +$('minutes').value * 60 + +$('seconds').value;
-  send({action:'timer_start', seconds}, () => fillTimerDuration('minutes', 'seconds', defaultTimerSeconds));
-};
-$('timerDefault').onsubmit = event => {
-  event.preventDefault();
-  const seconds = +$('defaultMinutes').value * 60 + +$('defaultSeconds').value;
-  send({action:'timer_default', seconds}, () => fillTimerDuration('minutes', 'seconds', defaultTimerSeconds));
+  const duration = $('timerDuration');
+  if (duration.readOnly) return;
+  const [minutes, seconds] = duration.value.split(':').map(Number);
+  const total = minutes * 60 + seconds;
+  if (!duration.validity.valid || !(total >= 1 && total <= 5999)) {
+    $('message').textContent = 'Enter a countdown from 00:01 to 99:59.';
+    return;
+  }
+  send({action: event.submitter?.value || 'timer_start', seconds: total});
 };
 submit('timerAlert', () => ({action:'timer_alert_duration', seconds:+$('timerAlertSeconds').value}));
 for (const [id, action] of [['test','test_alarm'], ['snooze','snooze_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {

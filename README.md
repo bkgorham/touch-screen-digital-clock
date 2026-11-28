@@ -1,6 +1,6 @@
 # Touch Screen Digital Clock
 
-A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The current firmware version is **0.3.0**.
+A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The current firmware version is **0.3.3**.
 
 - Calibrate the touchscreen at first boot, then connect to 2.4 GHz Wi-Fi for automatic time or set the date and time directly on the screen for offline use.
 - Set a daily alarm with snooze or a countdown on the clock and save your preferred countdown duration in the settings site. Add a passive speaker to the board's onboard amplifier for audible alerts.
@@ -11,7 +11,7 @@ A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The curre
 ## Documentation
 
 - [End-user guide](docs/user-guide.md) for USB installation, first boot, everyday use, and Wi-Fi updates.
-- [Technical reference](docs/technical-reference.md) for macOS prerequisites, building and flashing, wiring, and certificate verification.
+- [Technical reference](docs/technical-reference.md) for macOS prerequisites, building and flashing, wiring, and certificate verification. See [two-slot USB flashing](docs/technical-reference.md#flash-both-ota-slots-over-usb) and [full USB erase and reinstall](docs/technical-reference.md#erase-the-board-and-reinstall-from-macos).
 - [Hardware documents](docs/technical-reference.md#hardware-document-sources) for the board datasheet and schematic and both DHT sensor datasheets.
 - [Changelog and versioning](CHANGELOG.md) for firmware revisions and the release process.
 

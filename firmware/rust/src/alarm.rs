@@ -202,7 +202,12 @@ impl Alarm {
         self.snoozed_until.is_some()
     }
 
-    pub(crate) fn next(&self, now: libc::time_t, local: Option<libc::tm>) -> Option<String> {
+    pub(crate) fn next(
+        &self,
+        now: libc::time_t,
+        local: Option<libc::tm>,
+        twelve_hour: bool,
+    ) -> Option<String> {
         let local = local?;
         let next = if let Some(deadline) = self.snoozed_until {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -213,12 +218,19 @@ impl Alarm {
             return None;
         };
         let next = local_at(next)?;
+        let (hour, suffix) = if twelve_hour {
+            (
+                (next.tm_hour + 11) % 12 + 1,
+                if next.tm_hour < 12 { " AM" } else { " PM" },
+            )
+        } else {
+            (next.tm_hour, "")
+        };
         Some(format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}",
+            "{:04}-{:02}-{:02} {hour:02}:{:02}{suffix}",
             next.tm_year + 1900,
             next.tm_mon + 1,
             next.tm_mday,
-            next.tm_hour,
             next.tm_min
         ))
     }

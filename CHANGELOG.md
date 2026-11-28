@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.3 (2026-11-27)
+
+- Matched web alarm status to the selected time format, enlarged active countdown digits, and flashed `00:00` during timer alerts.
+- Documented [flashing both firmware slots over USB](docs/technical-reference.md#flash-both-ota-slots-over-usb), including how it preserves settings, clears the boot-slot selection, and replaces the previous rollback copy.
+- Documented [USB factory reset and reinstall](docs/technical-reference.md#erase-the-board-and-reinstall-from-macos) for both a source build and a merged factory image, including first-boot verification.
+
+## 0.3.2 (2026-11-27)
+
+- Moved timer alert duration into the countdown timer group.
+
+## 0.3.1 (2026-11-27)
+
+- Combined web countdown entry, remaining time, and default duration into one editable `MM:SS` field.
+
 ## 0.3.0 (2026-11-27)
 
 - Promoted the beta firmware to `0.3.0`.

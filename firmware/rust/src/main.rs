@@ -409,6 +409,30 @@ fn local_time() -> Option<libc::tm> {
         .flatten()
 }
 
+fn draw_large_digits(canvas: &mut Canvas, digits: &str) {
+    canvas.scale = 5;
+    let cell_width = (FONT_10X20.character_size.width + FONT_10X20.character_spacing) as i32;
+    let left = (canvas.size().width as i32 - 5 * cell_width) / 2;
+    let colors = [
+        canvas.palette[4],
+        canvas.palette[5],
+        canvas.palette[8],
+        canvas.palette[6],
+        canvas.palette[7],
+    ];
+    for (index, (digit, color)) in digits.chars().zip(colors).enumerate() {
+        let mut character = [0; 4];
+        Text::new(
+            digit.encode_utf8(&mut character),
+            Point::new(left + index as i32 * cell_width, 25),
+            MonoTextStyle::new(&FONT_10X20, color),
+        )
+        .draw(canvas)
+        .unwrap();
+    }
+    canvas.scale = 1;
+}
+
 fn draw_clock(
     canvas: &mut Canvas,
     local: Option<&libc::tm>,
@@ -420,6 +444,7 @@ fn draw_clock(
 ) {
     canvas.reset(BACKGROUND);
     let time_visible = alert.is_none_or(|(_, visible)| visible);
+    let timer_done = alert.is_some_and(|(kind, _)| kind == Alert::Timer);
     let mut digits = String::from("--:--");
     if let Some(local) = local {
         let weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][local.tm_wday as usize];
@@ -444,7 +469,7 @@ fn draw_clock(
             local.tm_hour
         };
         digits = format!("{hour:02}:{:02}", local.tm_min);
-        if twelve_hour && time_visible {
+        if twelve_hour && time_visible && !timer_done {
             label(
                 canvas,
                 160,
@@ -458,27 +483,7 @@ fn draw_clock(
         label(canvas, 160, 36, "Waiting for network time", ACCENT, true);
     }
     if time_visible {
-        canvas.scale = 5;
-        let cell_width = (FONT_10X20.character_size.width + FONT_10X20.character_spacing) as i32;
-        let left = (canvas.size().width as i32 - 5 * cell_width) / 2;
-        let colors = [
-            canvas.palette[4],
-            canvas.palette[5],
-            canvas.palette[8],
-            canvas.palette[6],
-            canvas.palette[7],
-        ];
-        for (index, (digit, color)) in digits.chars().zip(colors).enumerate() {
-            let mut character = [0; 4];
-            Text::new(
-                digit.encode_utf8(&mut character),
-                Point::new(left + index as i32 * cell_width, 25),
-                MonoTextStyle::new(&FONT_10X20, color),
-            )
-            .draw(canvas)
-            .unwrap();
-        }
-        canvas.scale = 1;
+        draw_large_digits(canvas, if timer_done { "00:00" } else { &digits });
     }
     let conditions = match (indoor, temperature) {
         (Some(room), Some(outside)) => format!(
@@ -1361,6 +1366,7 @@ fn main() -> Result<()> {
                     (now >= 1_700_000_000)
                         .then(|| alarm::local_at(now))
                         .flatten(),
+                    twelve_hour,
                 );
                 alarm_status_at = Some(Instant::now());
             }
