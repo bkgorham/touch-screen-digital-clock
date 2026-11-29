@@ -81,6 +81,7 @@ impl Weather {
         };
     }
 
+    #[inline(never)]
     pub(crate) fn tick(&mut self, ready: bool) {
         if let Some((_, results)) = &self.worker {
             match results.try_recv() {

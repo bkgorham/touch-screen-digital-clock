@@ -2,6 +2,10 @@
 
 Firmware releases are listed newest first. See [versioning and release process](#versioning-and-release-process) for how builds are named and recorded. Printable enclosure revisions are tracked in the [enclosure guide](docs/hardware/enclosure/README.md#revision-history).
 
+## 0.3.34 (2026-11-29)
+
+- Kept weather polling and LCD drawing out of the main loop’s function body at compile time, and removed a temporary humidity string allocation. Initial on-device verification showed no resets after boot, a completed weather fetch, and successful saves of multiple refresh intervals from the web settings. The underlying cause of the earlier resets remains unconfirmed.
+
 ## 0.3.33 (2026-11-29)
 
 - Added a saved outdoor weather refresh interval of 15–240 minutes, with a 15-minute default. Failed requests still retry after five minutes.

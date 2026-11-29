@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware **0.3.33** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
+This reference covers firmware **0.3.34** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
 
 - [Build on a new Mac](#build-and-flash-from-source)
 - [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings), [flash both slots](#flash-both-ota-slots-over-usb), or [erase and reinstall](#erase-the-board-and-reinstall-from-macos)
@@ -71,7 +71,7 @@ export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
-The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `0.3.33` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
+The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `0.3.34` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
 
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
@@ -92,7 +92,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.33 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.34 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -136,7 +136,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.33 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 0.3.34 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -151,7 +151,7 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.33-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.34-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
@@ -237,7 +237,7 @@ This opens the serial console without writing firmware or erasing settings. It c
 
 If opening settings triggers a reboot, [open the USB monitor](#monitor-the-clock-over-usb-without-flashing) and capture the serial log starting before the browser connects and continuing through the next startup. Include the firmware version, the panic and backtrace, and any `HTTPS task minimum free stack after handshake` or stack watchpoint line. The HTTPS task reserves 12 KiB of stack and logs its minimum free stack on the first settings page request. For USB recovery, [flash one slot while preserving settings](#4-flash-over-usb-and-preserve-settings) so the other firmware copy stays available.
 
-The main task uses a 12 KiB stack. As of `0.3.29`, the weather worker uses a 10 KiB stack. During an idle-reset capture, include the `Main task minimum free stack` and `Weather task minimum free stack` lines if they appear. The weather worker reports after a fetch attempt. For weather TLS failures, also capture the preceding `Weather fetch starting` line, which reports free internal heap and the largest free block. Each task logs again when its lowest measured free stack decreases. For address decoding, use the ELF from the exact flashed build and match its SHA to the boot log.
+The main task uses a 12 KiB stack. As of `0.3.29`, the weather worker uses a 10 KiB stack. During an idle-reset capture, include the `Main task minimum free stack` and `Weather task minimum free stack` lines if they appear. The weather worker reports after a fetch attempt. For weather TLS failures, also capture the preceding `Weather fetch starting` line, which reports free internal heap and the largest free block. Each task logs again when its lowest measured free stack decreases. For address decoding, use the ELF from the exact flashed build and match its SHA to the boot log. If the clock resets after an OTA update, record the booted version and application slot. Use the settings-preserving USB procedure to recover if the clock cannot stay online long enough for another upload.
 
 ### Capture an idle reset
 

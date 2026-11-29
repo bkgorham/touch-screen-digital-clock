@@ -458,6 +458,8 @@ fn draw_large_digits(canvas: &mut Canvas, digits: &str) {
     }
 }
 
+// Keep clock drawing out of the main loop’s stack frame.
+#[inline(never)]
 fn draw_clock(
     canvas: &mut Canvas,
     local: Option<&libc::tm>,
@@ -510,24 +512,23 @@ fn draw_clock(
     if time_visible {
         draw_large_digits(canvas, if timer_done { "00:00" } else { &digits });
     }
-    let conditions = match (indoor, outdoor) {
+    let mut conditions = match (indoor, outdoor) {
         (Some(room), Some(outside)) => format!(
-            "In {} F {}% | Out {} F{}",
+            "In {} F {}% | Out {} F",
             room.fahrenheit(),
             room.humidity(),
             outside.temperature,
-            outside
-                .humidity
-                .map_or_else(String::new, |humidity| format!(" {humidity}%"))
         ),
         (Some(room), None) => format!("Inside {} F  {}% RH", room.fahrenheit(), room.humidity()),
-        (None, Some(outside)) => match outside.humidity {
-            Some(humidity) => format!("Outside {} F  {humidity}% RH", outside.temperature),
-            None => format!("Outside {} F", outside.temperature),
-        },
+        (None, Some(outside)) => format!("Outside {} F", outside.temperature),
         (None, None) if !wifi_connected => "Wi-Fi disconnected".into(),
         _ => String::new(),
     };
+    if let Some(humidity) = outdoor.and_then(|reading| reading.humidity) {
+        use std::fmt::Write;
+        let suffix = if indoor.is_some() { "" } else { " RH" };
+        let _ = write!(conditions, " {humidity}%{suffix}");
+    }
     if let Some((alert, _)) = alert {
         if alert == Alert::Daily {
             label(canvas, 160, 177, "Daily alarm", ACCENT, true);
