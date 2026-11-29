@@ -181,6 +181,8 @@ export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
+Starting with firmware `0.3.25`, `cargo build --release --locked` automatically uses the size-optimized release profile in `firmware/rust/Cargo.toml`. The profile sets `opt-level = "z"`, `lto = "fat"`, and `codegen-units = 1`. No extra flags or environment variables are needed for the optimization. The measured `0.3.25` image uses 1,555,824 of 1,740,800 bytes per OTA slot (89.37%). The USB flashing and OTA packaging commands below still apply.
+
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
 <a id="4-install-the-ota-layout-over-usb-and-verify-boot"></a>
