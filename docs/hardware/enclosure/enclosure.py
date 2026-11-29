@@ -26,6 +26,8 @@ DHT_VENT_CLEARANCE = 0.35  # Each side.
 DHT_FACE_TO_PCB = 8.28 - 1.65
 DHT_FACE_RECESS = 0.15
 DHT_POST_WIDTH, DHT_POST_PILOT = 4.6, 1.7
+CASE_POST_WIDTH, CASE_POST_HEIGHT = 4.8, 1.6
+CASE_POCKET_CLEARANCE, CASE_POCKET_DEPTH_CLEARANCE = 0.3, 0.15
 CASE_SCREWS = [(x, y) for x in (13.0, 78.0) for y in (-2.8, 52.8)]
 
 
@@ -51,7 +53,8 @@ def front():
         solid.append(centered(x, y, 5.6, FACE - 0.2, GLASS_TO_PCB))
         cuts.append(centered(x, y, 2.0, 0.65, GLASS_TO_PCB + 1))
     for x, y in CASE_SCREWS:
-        cuts.append(centered(x, y, 2.0, 0.65, FACE + 1))
+        solid.append(centered(x, y, CASE_POST_WIDTH, FACE - 0.2, FACE + CASE_POST_HEIGHT))
+        cuts.append(centered(x, y, 2.0, 0.65, FACE + CASE_POST_HEIGHT + 1))
     return solid, cuts
 
 
@@ -91,6 +94,10 @@ def rear():
             ])
     for x, y in CASE_SCREWS:
         cuts.append(centered(x, y, 2.8, FACE - 1, DEPTH + 1))
+        cuts.append(centered(
+            x, y, CASE_POST_WIDTH + 2 * CASE_POCKET_CLEARANCE,
+            FACE - 1, FACE + CASE_POST_HEIGHT + CASE_POCKET_DEPTH_CLEARANCE,
+        ))
     return solid, cuts, posts
 
 

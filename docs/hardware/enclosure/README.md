@@ -1,12 +1,12 @@
 # Printable clock enclosure
 
-Revision 4 is a two-piece enclosure for the original single Micro-B ESP32-2432S028R in landscape orientation. The front bezel is designed to sit flush with the touchscreen. The rear shell has a lower-right USB opening and a separate pocket with two screw standoffs for the AM2302/DHT22 breakout. The onboard photoresistor has a window in the front bezel.
+Revision 5 is a two-piece enclosure for the original single Micro-B ESP32-2432S028R in landscape orientation. The front bezel is designed to sit flush with the touchscreen. The rear shell has a lower-right USB opening and a separate pocket with two screw standoffs for the AM2302/DHT22 breakout. The onboard photoresistor has a window in the front bezel.
 
 | File | Purpose |
 | --- | --- |
-| [Combined slicer project](Touch%20Screen%20Digital%20Clock.3mf) | Updated Bambu Studio plate layout with both enclosure halves and the LCD and DHT22 reference models |
-| [Front bezel STL](clock-front.stl) | Screen and light-sensor openings and PCB mounting points |
-| [Rear shell STL](clock-rear.stl) | USB cutout, board cavity, internal wire passage, and DHT22 vent and screw standoffs |
+| [Combined slicer project](Touch%20Screen%20Digital%20Clock.3mf) | Bambu Studio project with both revision 5 enclosure halves and the LCD and DHT22 fit references |
+| [Front bezel STL](clock-front.stl) | Screen and light-sensor openings, PCB mounting points, and closure posts |
+| [Rear shell STL](clock-rear.stl) | USB cutout, board cavity, internal wire passage, matching closure pockets, and DHT22 vent and screw standoffs |
 | [Development board STL](2.8inch_LCD_Model.stl) | Supplied ESP32 display board model for fit checks |
 | [Editable Python model](enclosure.py) | Dimensions and mesh generation using the Python standard library |
 
@@ -36,7 +36,7 @@ python3 docs/hardware/enclosure/enclosure.py
 2. Print the bezel first and dry-fit the board. The glass should pass freely through the opening and sit level with the face. The bezel should contact only the PCB supports. Check touch operation across the screen.
 3. With USB power disconnected, mount the PCB to the bezel. The design has 2.0 mm square pilot holes for **M2.5 × 4 mm** plastic-threading screws. Test one screw gently for a snug fit and confirm the screw tip stays below the front face.
 4. Insert the DHT22 breakout from the inside with its grille facing the rear opening. Seat the two PCB holes on the standoffs and secure them with **M2 × 4 mm** plastic-threading screws. The pilots are blind and have a shallow relief for the raised pads around the PCB holes. Route the wires through the internal divider notch to **CN1**. The bottom wall is closed. [Indoor sensor wiring](../../technical-reference.md#indoor-sensor)
-5. Test-fit your USB plug and check that the photoresistor responds to light through the bezel. Then close the shell with **M2.5 × 16 mm** plastic-threading screws through the rear clearance holes. Recheck touch, light readings, and indoor temperature with the enclosure closed.
+5. Test-fit your USB plug and check that the photoresistor responds to light through the bezel. Then close the shell with **M2.5 × 16 mm** plastic-threading screws through the rear clearance holes into the bezel posts. The posts seat in matching pockets and provide about **3.2 mm** of thread engagement. Recheck touch, light readings, and indoor temperature with the enclosure closed.
 
 ## Revision history
 
@@ -46,3 +46,4 @@ python3 docs/hardware/enclosure/enclosure.py
 | 2 | Moved the R21 window, relocated USB to the lower right, added bottom sensor harness clearance, and opened the vented pocket for a breakout board | Opening locations estimated from the supplied photo. Both parts passed mesh checks. Physical fit is pending. |
 | 3 | Closed the bottom notch and fit the vent and two mounting posts to the supplied AM2302 breakout model | Both STLs passed mesh checks. Sensor vertices and triangle centers cleared the enclosure in a digital fit check. Physical fit is pending. |
 | 4 | Enlarged the front opening for the measured 69 × 50 mm glass and preserved a wall beside the R21 window | Aperture, mounting post clearance, and mesh checked digitally. Physical fit is pending. |
+| 5 | Added 4.8 mm wide, 1.6 mm tall closure posts and matching rear pockets for the four enclosure screws | Both STLs passed mesh checks. Screw engagement and pocket clearance checked digitally. Physical fit is pending. |
