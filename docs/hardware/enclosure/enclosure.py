@@ -9,6 +9,7 @@ from struct import pack
 # Board coordinates viewed from the front, with the Micro-B port at the lower right.
 BOARD_W, BOARD_H = 86.0, 50.0
 HOLE_INSET = 4.0
+LDR_SIDE_POST_X = 3.0  # Light-sensor-side LCD post centers from the left PCB datum.
 GLASS_X, GLASS_Y = 8.0, 0.0  # Offset estimated from the board photo.
 GLASS_W, GLASS_H = 69.0, 50.0
 GLASS_CLEARANCE = 0.45  # Per side.
@@ -21,22 +22,32 @@ GLASS_POCKET = (
 # Overlap measured at the exterior face from the previous opening edges.
 LIP_EDGES = (2.5, 7.0, 2.5, 2.5)
 LDR_X0, LDR_X1, LDR_Y0, LDR_Y1 = 0.5, 6.3, 7.5, 15.0
-USB_CENTER_Y, USB_WIDTH, USB_REAR_Z = 13.5, 19.0, 12.0
-FACE, DEPTH = 2.6, 17.0
+USB_CENTER_Y, USB_WIDTH, USB_REAR_Z = 13.5, 19.0, 14.0
+FACE, DEPTH = 2.6, 25.0
 X0, X1, Y0, Y1 = -31.0, 91.0, -7.6, 57.6
 LONG_WALL = 4.0  # Extra material outside the screw pockets, preserving the inner cavity.
 BACK_WALL = 2.2
 
 # AM2302 v1.stl axes map to case Y (length), Z (depth), X (width).
-DHT_X, DHT_Y = -27.5, 6.0
+DHT_X, DHT_Y = -27.5, 10.5
 DHT_HOLE_CENTERS = ((2.33, 2.54), (20.17, 2.54))
 DHT_FACE_BOUNDS = (3.51, 18.81, 11.62, 32.06)
 DHT_VENT_CLEARANCE = 0.35  # Each side.
 DHT_FACE_TO_PCB = 8.28 - 1.65
 DHT_FACE_RECESS = 0.15
 DHT_POST_WIDTH, DHT_POST_PILOT = 4.6, 1.7
-CASE_POST_WIDTH, CASE_POST_HEIGHT = 4.8, 5.6
-CASE_PILOT_FLOOR = 4.5  # Leaves 0.5 mm below a 12 mm screw seated at the rear face.
+# DHT11.stl maps to case (x + origin_x, top_y - z, y + origin_z).
+DHT11_X, DHT11_TOP = -24.3, 49.3
+DHT11_Z = DEPTH - 10.35  # Keep the grille recessed 1.85 mm at any shell depth.
+DHT11_PCB_WIDTH = 16.0
+DHT11_PCB_BACK, DHT11_PCB_FRONT = 1.75, 3.0
+DHT11_CLAMP_AXIS_OFFSET = 1.05  # Nominal M2 shank leaves 0.05 mm at the edge.
+# Speaker envelope is nominal 25 x 14 mm plus 0.4 mm clearance per edge.
+SPEAKER_X, SPEAKER_Y = 46.0, 25.0
+SPEAKER_POCKET_LENGTH, SPEAKER_POCKET_WIDTH = 25.8, 14.8
+SPEAKER_RAIL_HEIGHT, SPEAKER_RAIL_WIDTH = 2.0, 1.4
+CASE_POST_WIDTH, CASE_POST_HEIGHT = 4.8, 11.6
+CASE_PILOT_FLOOR = 10.5  # Leaves 0.5 mm below a 14 mm screw seated at the rear face.
 CASE_POCKET_CLEARANCE, CASE_POCKET_DEPTH_CLEARANCE = 0.3, 0.15
 # Each long edge has one post at the sensor bay and two at the LCD bay.
 # Stagger the lower LCD post away from the indoor sensor harness route.
@@ -68,7 +79,7 @@ def front():
         box(LDR_X0, LDR_X1, LDR_Y0, LDR_Y1, -1, FACE + 1),
     ]
     pcb_seat = GLASS_TO_PCB + GLASS_RECESS
-    for x, y in product((HOLE_INSET, BOARD_W - HOLE_INSET), (HOLE_INSET, BOARD_H - HOLE_INSET)):
+    for x, y in product((LDR_SIDE_POST_X, BOARD_W - HOLE_INSET), (HOLE_INSET, BOARD_H - HOLE_INSET)):
         solid.append(centered(x, y, 5.6, FACE - 0.2, pcb_seat))
         cuts.append(centered(x, y, 2.0, 0.65, pcb_seat + 1))
     for x, y in CASE_SCREWS:
@@ -77,9 +88,10 @@ def front():
     return solid, cuts
 
 
-def rear():
+def rear(*, dht11=False):
     solid = [box(X0, X1, Y0, Y1, FACE, DEPTH)]
     inside = DEPTH - BACK_WALL
+    wire_y = (18.0, 28.0) if dht11 else (-0.5, 9.5)
     cuts = [
         box(-1.5, X1 - 2.4, Y0 + LONG_WALL, Y1 - LONG_WALL, FACE - 1, inside),
         box(X0 + 2.4, -4.0, Y0 + LONG_WALL, Y1 - LONG_WALL, FACE - 1, inside),
@@ -87,12 +99,50 @@ def rear():
         box(85, X1 + 1, USB_CENTER_Y - USB_WIDTH / 2, USB_CENTER_Y + USB_WIDTH / 2,
             FACE - 1, USB_REAR_Z),
         # Keep the wire passage internal, near the breakout connector.
-        box(-4.7, -0.8, -0.5, 9.5, FACE - 1, 13.2),
+        box(-4.7, -0.8, *wire_y, FACE - 1, inside - 1.6),
     ]
+    vent, posts = dht11_mount(inside) if dht11 else dht22_mount(inside)
+    cuts.append(vent)
+    grille, rails = speaker_mount(inside)
+    cuts.extend(grille)
+    posts.extend(rails)
+    for x, y in CASE_SCREWS:
+        cuts.append(centered(x, y, 2.8, FACE - 1, DEPTH + 1))
+        cuts.append(centered(
+            x, y, CASE_POST_WIDTH + 2 * CASE_POCKET_CLEARANCE,
+            FACE - 1, FACE + CASE_POST_HEIGHT + CASE_POCKET_DEPTH_CLEARANCE,
+        ))
+    return solid, cuts, posts
+
+
+def speaker_mount(inside):
+    grille = []
+    for row, length in enumerate((14.0, 20.0, 22.0, 20.0, 14.0)):
+        y = SPEAKER_Y + (row - 2) * 2.25
+        grille.append(box(SPEAKER_X - length / 2, SPEAKER_X + length / 2,
+                          y - 0.65, y + 0.65, inside - 0.2, DEPTH + 1))
+
+    x0, x1 = (SPEAKER_X - SPEAKER_POCKET_LENGTH / 2,
+              SPEAKER_X + SPEAKER_POCKET_LENGTH / 2)
+    y0, y1 = (SPEAKER_Y - SPEAKER_POCKET_WIDTH / 2,
+              SPEAKER_Y + SPEAKER_POCKET_WIDTH / 2)
+    rail_base = inside - SPEAKER_RAIL_HEIGHT
+    rail_end = inside + 0.2
+    # Three sides locate the speaker. The open end leaves room for its leads.
+    rails = [
+        box(x0, x1, y0 - SPEAKER_RAIL_WIDTH, y0, rail_base, rail_end),
+        box(x0, x1, y1, y1 + SPEAKER_RAIL_WIDTH, rail_base, rail_end),
+        box(x0 - SPEAKER_RAIL_WIDTH, x0, y0 - SPEAKER_RAIL_WIDTH,
+            y1 + SPEAKER_RAIL_WIDTH, rail_base, rail_end),
+    ]
+    return grille, rails
+
+
+def dht22_mount(inside):
     x0, x1, y0, y1 = DHT_FACE_BOUNDS
     clear = DHT_VENT_CLEARANCE
-    cuts.append(box(DHT_X + x0 - clear, DHT_X + x1 + clear,
-                    DHT_Y + y0 - clear, DHT_Y + y1 + clear, inside - 0.2, DEPTH + 1))
+    vent = box(DHT_X + x0 - clear, DHT_X + x1 + clear,
+                    DHT_Y + y0 - clear, DHT_Y + y1 + clear, inside - 0.2, DEPTH + 1)
     # The posts support the sensor side of the PCB. Their blind pilots stop
     # at the inside of the rear wall, so nothing pierces the outer face.
     seat = DEPTH - DHT_FACE_RECESS - DHT_FACE_TO_PCB
@@ -111,13 +161,37 @@ def rear():
                 box(x - half_opening, x + half_opening, y - outer, y - half_opening, z0, z1),
                 box(x - half_opening, x + half_opening, y + half_opening, y + outer, z0, z1),
             ])
-    for x, y in CASE_SCREWS:
-        cuts.append(centered(x, y, 2.8, FACE - 1, DEPTH + 1))
-        cuts.append(centered(
-            x, y, CASE_POST_WIDTH + 2 * CASE_POCKET_CLEARANCE,
-            FACE - 1, FACE + CASE_POST_HEIGHT + CASE_POCKET_DEPTH_CLEARANCE,
-        ))
-    return solid, cuts, posts
+    return vent, posts
+
+
+def dht11_mount(inside):
+    clear = DHT_VENT_CLEARANCE
+    vent = box(DHT11_X + 2 - clear, DHT11_X + 14 + clear,
+               DHT11_TOP - 15.5 - clear, DHT11_TOP + clear,
+               inside - 0.2, DEPTH + 1)
+    seat = DHT11_Z + DHT11_PCB_FRONT
+    screw_end = DHT11_Z + DHT11_PCB_BACK + 0.15
+    posts = []
+    for edge, outward, along_board in (
+        (DHT11_X, -1, 9.0),
+        (DHT11_X + DHT11_PCB_WIDTH, 1, 14.0),
+    ):
+        y = DHT11_TOP - along_board
+        axis = edge + outward * DHT11_CLAMP_AXIS_OFFSET
+        x0, x1 = sorted((edge, edge + outward * 3.25))
+        pilot_left, pilot_right = axis - 0.85, axis + 0.85
+        y0, y1 = y - 2.25, y + 2.25
+        # Keep the shaft outside the PCB. The screw head spans the edge, and
+        # a ledge under the component side supports the clamping load.
+        posts.extend([
+            box(x0, pilot_left, y0, y1, screw_end, inside + 0.2),
+            box(pilot_right, x1, y0, y1, screw_end, inside + 0.2),
+            box(pilot_left, pilot_right, y0, y - 0.85, screw_end, inside + 0.2),
+            box(pilot_left, pilot_right, y + 0.85, y1, screw_end, inside + 0.2),
+            box(pilot_left, pilot_right, y - 0.85, y + 0.85, screw_end + 4.3, inside + 0.2),
+            box(*sorted((edge, edge - outward * 1.0)), y0, y1, seat, inside + 0.2),
+        ])
+    return vent, posts
 
 
 FACES = [
@@ -226,3 +300,4 @@ if __name__ == "__main__":
     folder = Path(__file__).resolve().parent
     export(folder / "clock-front.stl", list(beveled_front()))
     export(folder / "clock-rear.stl", list(mesh(*rear())), rear_part=True)
+    export(folder / "clock-rear-dht11.stl", list(mesh(*rear(dht11=True))), rear_part=True)
