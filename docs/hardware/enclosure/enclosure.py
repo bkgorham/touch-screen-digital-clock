@@ -8,11 +8,11 @@ from struct import pack
 # Board coordinates viewed from the front, with the Micro-B port at the lower right.
 BOARD_W, BOARD_H = 86.0, 50.0
 HOLE_INSET = 4.0
-GLASS_X, GLASS_Y = 10.0, 3.0
-GLASS_W, GLASS_H = 60.0, 44.0
+GLASS_X, GLASS_Y = 8.0, 0.0  # Offset estimated from the board photo.
+GLASS_W, GLASS_H = 69.0, 50.0
 GLASS_CLEARANCE = 0.45  # Per side.
 GLASS_TO_PCB = 3.5    # Distance from the touch surface to the PCB front.
-LDR_X0, LDR_X1, LDR_Y0, LDR_Y1 = 0.5, 7.7, 7.5, 15.0
+LDR_X0, LDR_X1, LDR_Y0, LDR_Y1 = 0.5, 6.3, 7.5, 15.0
 USB_CENTER_Y, USB_WIDTH, USB_REAR_Z = 13.5, 19.0, 12.0
 FACE, DEPTH = 2.6, 17.0
 X0, X1, Y0, Y1 = -31.0, 91.0, -6.0, 56.0
