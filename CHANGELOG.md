@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.26 (2026-11-29)
+
+- Restored the release profile used by the verified DHT11 comparison build. Hardware testing reproduced the failure with `opt-level = "z"` alone. Confirmed that the DHT11 reads again on physical hardware running `0.3.26`.
+
 ## 0.3.25 (2026-11-28)
 
 - Added a web diagnostics page for firmware, OTA slot, uptime, reset reasons, Wi-Fi signal, and network time sync. The clock retains the latest abnormal reset and the last firmware to pass startup checks.

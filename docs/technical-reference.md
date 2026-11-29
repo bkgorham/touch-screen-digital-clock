@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware `0.3.25` on `main`.
+This reference covers firmware `0.3.26` on `main`.
 
 To update or recover a clock over USB while keeping its configuration, go directly to [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings).
 
@@ -181,7 +181,7 @@ export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
-Starting with firmware `0.3.25`, `cargo build --release --locked` automatically uses the size-optimized release profile in `firmware/rust/Cargo.toml`. The profile sets `opt-level = "z"`, `lto = "fat"`, and `codegen-units = 1`. No extra flags or environment variables are needed for the optimization. The measured `0.3.25` image uses 1,555,824 of 1,740,800 bytes per OTA slot (89.37%). The USB flashing and OTA packaging commands below still apply.
+The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `0.3.26` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
 
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
@@ -202,7 +202,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.25 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.26 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -246,7 +246,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.25 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 0.3.26 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -261,7 +261,7 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.25-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.26-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).

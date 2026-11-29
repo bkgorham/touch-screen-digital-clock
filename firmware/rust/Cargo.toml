@@ -1,6 +1,6 @@
 [package]
 name = "touch-screen-digital-clock"
-version = "0.3.25"
+version = "0.3.26"
 edition = "2021"
 
 [dependencies]
@@ -19,9 +19,8 @@ serde_json = "1"
 embuild = { version = "0.33", features = ["espidf"] }
 
 [profile.release]
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
+# DHT11 pulse capture failed on hardware at opt-level "z".
+opt-level = "s"
 
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/mdns", version = "=1.8.2" }

@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.25` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `0.3.26` on the original micro-USB ESP32-2432S028R.
 
 ## Choose an installation method
 
@@ -21,7 +21,7 @@ This USB factory reset erases the entire flash, including both firmware slots, s
 
    ```sh
    PORT=/dev/cu.usbserial-XXXX
-   IMAGE=touch-clock-0.3.25-factory.bin
+   IMAGE=touch-clock-0.3.26-factory.bin
 
    test -r "$IMAGE" &&
      espflash erase-flash --chip esp32 --port "$PORT" &&
