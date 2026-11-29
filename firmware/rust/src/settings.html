@@ -9,7 +9,7 @@
 #displayBacklight + form,#countdown{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}#countdown form+form{border-top:0;margin-top:.5rem;padding-top:0}
 .digit-color-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,.8fr) repeat(2,minmax(0,1fr));gap:.35rem;max-width:27rem}
 .digit-color-row label{display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:.35rem;text-align:center;font-size:.8rem;margin:.4rem 0}
-#digitColors input[type=color],#bellColor{height:1.7rem;box-sizing:border-box;padding:.2rem}
+#digitColors input[type=color],#bellColor,#stopwatchColor{height:1.7rem;box-sizing:border-box;padding:.2rem}
 .digit-color-row input{width:100%;max-width:3.5rem;min-width:0;margin:0}
 </style>
 <main>
@@ -107,7 +107,8 @@
 </form>
 <form id="timerAlert">
 <label>Alert duration (seconds) <input id="timerAlertSeconds" type="number" min="1" max="600" required></label>
-<button>Save alert duration</button>
+<label>Stopwatch color <input id="stopwatchColor" type="color" value="#ffff00"></label>
+<button>Save timer settings</button>
 </form>
 </div>
 </section>
@@ -248,6 +249,7 @@ async function refresh(all = false, signal) {
     $('alarmDuration').value = state.alarm_ring_seconds;
     $('bellColor').value = hexColor(state.bell_color);
     $('timerAlertSeconds').value = state.timer_ring_seconds;
+    $('stopwatchColor').value = hexColor(state.stopwatch_color);
     $('zip').value = state.zip;
     $('indoorModel').value = state.indoor_model;
   }
@@ -365,7 +367,8 @@ $('timer').onsubmit = event => {
   }
   send({action: event.submitter?.value || 'timer_start', seconds: total});
 };
-submit('timerAlert', () => ({action:'timer_alert_duration', seconds:+$('timerAlertSeconds').value}));
+submit('timerAlert', () => ({action:'timer_alert_duration', seconds:+$('timerAlertSeconds').value,
+  stopwatch_color:parseInt($('stopwatchColor').value.slice(1), 16)}));
 for (const [id, action] of [['test','test_alarm'], ['snooze','snooze_alarm'], ['stop','dismiss'], ['pause','timer_pause_resume'], ['cancel','timer_cancel']]) {
   $(id).onclick = () => send({action});
 }

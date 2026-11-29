@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.23` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `0.3.24` on the original micro-USB ESP32-2432S028R.
 
 ## Choose an installation method
 
@@ -21,7 +21,7 @@ This USB factory reset erases the entire flash, including both firmware slots, s
 
    ```sh
    PORT=/dev/cu.usbserial-XXXX
-   IMAGE=touch-clock-0.3.23-factory.bin
+   IMAGE=touch-clock-0.3.24-factory.bin
 
    test -r "$IMAGE" &&
      espflash erase-flash --chip esp32 --port "$PORT" &&
@@ -130,9 +130,9 @@ Open **Outdoor temperature** in the settings website, enter a five-digit US ZIP 
 
 Under **Alarm and timer → Countdown timer**, edit the displayed time when the timer is **Ready**. Enter minutes and seconds as `MM:SS`, from **00:01** to **99:59**. Select **Start** for a one-time countdown or **Save as default** to reuse that duration. The factory default is **05:00**, and the saved default survives a restart. The same field shows the remaining time while the timer is running or paused.
 
-On the clock, tap **Timer**. Use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel from either place. While the countdown is running or paused, the Timer screen uses the same large digits as the clock face. The clock keeps counting when you return to the clock face or close the website.
+On the clock, tap the stopwatch icon in the top-left corner. It defaults to yellow. To change it, choose **Stopwatch color** under **Alarm and timer → Countdown timer** and select **Save timer settings**. Use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel from either place. While the countdown is running or paused, the Timer screen uses the same large digits as the clock face. The clock keeps counting when you return to the clock face or close the website.
 
-When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save alert duration**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save timer settings**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
 
 ## Update firmware over Wi-Fi
 

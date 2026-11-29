@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware `0.3.23` on `main`.
+This reference covers firmware `0.3.24` on `main`.
 
 To update or recover a clock over USB while keeping its configuration, go directly to [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings).
 
@@ -51,7 +51,7 @@ The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repos
 
 ## Firmware behavior
 
-Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors, six configurable colors for the digits, colon, and bell, and five intermediate edge colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
+Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors, seven configurable colors for the digits, colon, bell, and stopwatch, and five intermediate edge colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 The clock and countdown use native-size 50 × 65 pixel glyphs rasterized from Roboto Mono. The packed bitmap stores three coverage levels for digits, colon, and dash. The license for these glyphs is included with the firmware source. [Roboto Mono project](https://github.com/googlefonts/RobotoMono) · [Font license](../firmware/rust/src/RobotoMono-OFL.txt)
 
@@ -194,7 +194,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.23 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.24 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -238,7 +238,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.23 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 0.3.24 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -253,7 +253,7 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.23-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.24-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
@@ -286,7 +286,7 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 6. Verify the brightness controls. Press and hold the time digits to open the time format picker, select **24-hour**, and verify that the clock and website show the saved format after reboot. Tap the bell on the clock face to open the alarm settings. Check that it shows a slash when the alarm is disabled. Verify scheduled alarm, speaker test, and settings restoration after reboot. With the speaker enabled, set a short alarm duration and verify that **Test alarm** sounds for that duration while the time flashes once per second. Then snooze a daily alarm, verify the website reports the new time, and confirm the speaker sounds again. Check both time formats and confirm the next alarm and snooze time show AM/PM only in 12-hour mode. Stop the alarm and verify the site shows the next daily occurrence.
 7. Open **Info**, load the displayed address, and verify that an incorrect password is rejected. Enter the displayed setup password and change brightness and alarm settings. Apply one color with **Save all colors** and verify both digits and colon change. Then set distinct colors for the colon and numerals, including red and blue. Confirm all five colors survive reboot.
 8. Set a valid ZIP code and confirm the website shows the city and state and a temperature appears after time sync. Clear the ZIP and verify that the reading disappears.
-9. Save a default duration on the website and verify it survives reboot. Test both ten-minute buttons on the clock. Start a short countdown from the browser, pause and resume it from the clock, verify that the running and paused countdown uses clock-size digits, then check that completion flashes `00:00` and plays the optional speaker tone for the configured duration. Repeat with **Cancel** and verify that the timer does not alert.
+9. Save a default duration on the website and verify it survives reboot. Tap the top-left stopwatch to open the clock timer and test both ten-minute buttons. Set the stopwatch color on the website and verify it survives reboot. Start a short countdown from the browser, pause and resume it from the clock, verify that the running and paused countdown uses clock-size digits, then check that completion flashes `00:00` and plays the optional speaker tone for the configured duration. Repeat with **Cancel** and verify that the timer does not alert.
 10. Connect a DHT11 or DHT22 and select it on the settings site. Verify that the display and browser show plausible indoor temperature and humidity. Reboot to verify model persistence, and test the second sensor model with the same wiring.
 11. Capture dark and bright ambient readings, then enable dimming. Verify that the backlight fades down when the photoresistor is covered and rises when it is exposed to room light. Check that the **Display** screen toggles Auto and saves the manual slider position. Verify website synchronization, tap-to-wake at 0%, and retention after reboot. Test the display-off schedule from both interfaces, including an interval across midnight, temporary wake, and restoration of normal brightness at the on time.
 12. Upgrade a single-slot clock build over USB using the two-slot command. Verify that Wi-Fi, touch calibration, and alarm settings are still present.

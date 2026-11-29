@@ -78,10 +78,14 @@ const ACCENT: Rgb565 = Rgb565::new(11, 55, 24);
 const KEY: Rgb565 = Rgb565::new(5, 13, 9);
 const ALARM_BELL_COLOR_KEY: &str = "bell-color";
 const DEFAULT_ALARM_BELL_COLOR: u32 = 0xffff00;
-const PALETTE: [Rgb565; 15] = [
+const STOPWATCH_COLOR_KEY: &str = "stopwatch-color";
+const DEFAULT_STOPWATCH_COLOR: u32 = 0xffff00;
+const STOPWATCH_PALETTE_INDEX: usize = 15;
+const PALETTE: [Rgb565; 16] = [
     BACKGROUND, FOREGROUND, ACCENT, KEY, FOREGROUND, FOREGROUND, FOREGROUND, FOREGROUND,
-    FOREGROUND, FOREGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
+    FOREGROUND, FOREGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, FOREGROUND,
 ];
+const _: () = assert!(PALETTE.len() <= 16);
 const PIXELS_PER_BYTE: usize = 2;
 const CLOCK_COLORS_KEY: &str = "clock-colors";
 const LEGACY_DIGIT_COLORS_KEY: &str = "digit-colors";
@@ -100,7 +104,8 @@ const TIME_FORMAT_BUTTONS: [(i32, bool, &str); 2] =
 const TIME_FORMAT_BUTTON_WIDTH: u32 = 146;
 const TIME_FORMAT_BUTTON_Y: i32 = 90;
 const TIME_FORMAT_BUTTON_HEIGHT: u32 = 50;
-const CLOCK_BUTTONS: [(i32, u32); 4] = [(10, 72), (86, 72), (162, 72), (238, 72)];
+const CLOCK_BUTTONS: [(i32, u32); 3] = [(10, 97), (112, 96), (213, 97)];
+const STOPWATCH_RIGHT: i32 = 58;
 const ALARM_BELL_LEFT: i32 = 262;
 const ALARM_BELL_BOTTOM: i32 = 45;
 const INFO_TIME_BUTTON: (i32, u32) = (10, 146);
@@ -546,11 +551,28 @@ fn draw_clock(
     if !conditions.is_empty() {
         label(canvas, 160, 177, &conditions, FOREGROUND, true);
     }
-    for ((x, width), name) in CLOCK_BUTTONS
-        .into_iter()
-        .zip(["Display", "Timer", "Wi-Fi", "Info"])
-    {
+    for ((x, width), name) in CLOCK_BUTTONS.into_iter().zip(["Display", "Wi-Fi", "Info"]) {
         key(canvas, x, 191, width, 40, name, KEY);
+    }
+}
+
+fn draw_stopwatch(canvas: &mut Canvas) {
+    let color = canvas.palette[STOPWATCH_PALETTE_INDEX];
+    let stroke = PrimitiveStyle::with_stroke(color, 2);
+    Circle::new(Point::new(20, 17), 18)
+        .into_styled(stroke)
+        .draw(canvas)
+        .unwrap();
+    for (start, end) in [
+        ((25, 12), (32, 12)),
+        ((29, 12), (29, 17)),
+        ((29, 26), (29, 21)),
+        ((29, 26), (33, 28)),
+    ] {
+        Line::new(Point::new(start.0, start.1), Point::new(end.0, end.1))
+            .into_styled(stroke)
+            .draw(canvas)
+            .unwrap();
     }
 }
 
@@ -959,10 +981,15 @@ fn main() -> Result<()> {
         .get_u32(ALARM_BELL_COLOR_KEY)?
         .filter(|&color| color <= 0xff_ffff)
         .unwrap_or(DEFAULT_ALARM_BELL_COLOR);
+    let mut stopwatch_color = nvs
+        .get_u32(STOPWATCH_COLOR_KEY)?
+        .filter(|&color| color <= 0xff_ffff)
+        .unwrap_or(DEFAULT_STOPWATCH_COLOR);
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status {
         timezone: zone.name,
         bell_color,
+        stopwatch_color,
         display_schedule: (
             display_schedule.enabled,
             display_schedule.off,
@@ -993,6 +1020,7 @@ fn main() -> Result<()> {
     };
     canvas.set_clock_colors(clock_colors);
     canvas.palette[9] = rgb565(bell_color);
+    canvas.palette[STOPWATCH_PALETTE_INDEX] = rgb565(stopwatch_color);
     let mut present = |canvas: &Canvas| {
         display
             .fill_contiguous(&canvas.bounding_box(), canvas.colors())
@@ -1297,6 +1325,9 @@ fn main() -> Result<()> {
                         }
                         Action::None => {}
                     }
+                } else if (0..STOPWATCH_RIGHT).contains(&x) && (0..ALARM_BELL_BOTTOM).contains(&y) {
+                    timer_menu = true;
+                    redraw = true;
                 } else if (ALARM_BELL_LEFT..WIDTH as i32).contains(&x)
                     && (0..ALARM_BELL_BOTTOM).contains(&y)
                 {
@@ -1308,12 +1339,11 @@ fn main() -> Result<()> {
                         .position(|&(left, width)| (left..left + width as i32).contains(&x))
                     {
                         Some(0) => light_menu = Some(light_settings),
-                        Some(1) => timer_menu = true,
-                        Some(2) => {
+                        Some(1) => {
                             setup = Some(Setup::default());
                             replacing_wifi = false;
                         }
-                        Some(3) => info_menu = true,
+                        Some(2) => info_menu = true,
                         _ => {}
                     }
                     redraw = true;
@@ -1661,13 +1691,27 @@ fn main() -> Result<()> {
                             .map_err(|_| "Could not save the default timer duration.")?;
                         timer.set_default(seconds);
                     }
-                    Command::TimerAlertDuration { seconds } => {
+                    Command::TimerAlertDuration {
+                        seconds,
+                        stopwatch_color: requested_color,
+                    } => {
                         if !(1..=alarm::MAX_RING_SECONDS).contains(&seconds) {
                             return Err("Timer alert duration must be between 1 and 600 seconds.");
+                        }
+                        if requested_color.is_some_and(|color| color > 0xff_ffff) {
+                            return Err("Select a valid RGB stopwatch color.");
                         }
                         alarm
                             .set_timer_ring_seconds(&nvs, seconds)
                             .map_err(|_| "Could not save timer alert duration.")?;
+                        if let Some(color) =
+                            requested_color.filter(|&color| color != stopwatch_color)
+                        {
+                            nvs.set_u32(STOPWATCH_COLOR_KEY, color)
+                                .map_err(|_| "Could not save stopwatch color.")?;
+                            stopwatch_color = color;
+                            canvas.palette[STOPWATCH_PALETTE_INDEX] = rgb565(color);
+                        }
                     }
                     Command::TimerStart { seconds } => {
                         if !timer.start(seconds) {
@@ -1777,6 +1821,7 @@ fn main() -> Result<()> {
             snapshot.colon_color = colon;
             snapshot.alarm = alarm.settings();
             snapshot.bell_color = bell_color;
+            snapshot.stopwatch_color = stopwatch_color;
             snapshot.snooze_minutes = alarm.snooze_minutes();
             snapshot.alarm_ring_seconds = alarm.ring_seconds();
             snapshot.snooze_active = alarm.snooze_active();
@@ -1870,6 +1915,7 @@ fn main() -> Result<()> {
                     online,
                     None,
                 );
+                draw_stopwatch(&mut canvas);
                 draw_alarm_bell(&mut canvas, alarm.settings().1);
             }
             present(&canvas)?;

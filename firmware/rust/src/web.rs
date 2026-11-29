@@ -41,6 +41,7 @@ pub(crate) struct Status {
     pub colon_color: u32,
     pub alarm: (u16, bool, bool),
     pub bell_color: u32,
+    pub stopwatch_color: u32,
     pub snooze_minutes: u8,
     pub alarm_ring_seconds: u16,
     pub snooze_active: bool,
@@ -113,6 +114,7 @@ pub(crate) enum Command {
     },
     TimerAlertDuration {
         seconds: u16,
+        stopwatch_color: Option<u32>,
     },
     TimerStart {
         seconds: u32,

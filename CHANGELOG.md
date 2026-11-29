@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.24 (2026-11-28)
+
+- Replaced the Timer button with a top-left stopwatch icon, yellow by default with a saved web color setting.
+
 ## 0.3.23 (2026-11-27)
 
 - Matched the alarm bell color picker height and padding to the clock digit color pickers.
