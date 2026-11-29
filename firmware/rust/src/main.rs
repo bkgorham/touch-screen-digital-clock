@@ -20,7 +20,7 @@ use std::{
     convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -462,7 +462,7 @@ fn draw_clock(
     canvas: &mut Canvas,
     local: Option<&libc::tm>,
     twelve_hour: bool,
-    temperature: Option<i32>,
+    outdoor: Option<weather::Reading>,
     indoor: Option<indoor::Reading>,
     wifi_connected: bool,
     alert: Option<(Alert, bool)>,
@@ -510,15 +510,21 @@ fn draw_clock(
     if time_visible {
         draw_large_digits(canvas, if timer_done { "00:00" } else { &digits });
     }
-    let conditions = match (indoor, temperature) {
+    let conditions = match (indoor, outdoor) {
         (Some(room), Some(outside)) => format!(
-            "In {} F  {}%  |  Out {} F",
+            "In {} F {}% | Out {} F{}",
             room.fahrenheit(),
             room.humidity(),
+            outside.temperature,
             outside
+                .humidity
+                .map_or_else(String::new, |humidity| format!(" {humidity}%"))
         ),
         (Some(room), None) => format!("Inside {} F  {}% RH", room.fahrenheit(), room.humidity()),
-        (None, Some(outside)) => format!("Outside {outside} F"),
+        (None, Some(outside)) => match outside.humidity {
+            Some(humidity) => format!("Outside {} F  {humidity}% RH", outside.temperature),
+            None => format!("Outside {} F", outside.temperature),
+        },
         (None, None) if !wifi_connected => "Wi-Fi disconnected".into(),
         _ => String::new(),
     };
@@ -851,6 +857,11 @@ fn draw_info(
     }
 }
 
+// ESP-IDF's FreeRTOS port reports the high-water mark in bytes.
+fn task_stack_headroom() -> u32 {
+    unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) }
+}
+
 fn main() -> Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -990,7 +1001,7 @@ fn main() -> Result<()> {
         .get_str(ZIP_KEY, &mut zip_buffer)?
         .filter(|zip| weather::valid_zip(zip))
         .unwrap_or_default();
-    let mut weather = Weather::new(zip.to_owned());
+    let mut weather = Weather::new(zip.to_owned(), nvs.get_u16(weather::REFRESH_KEY)?);
     let mut bell_color = nvs
         .get_u32(ALARM_BELL_COLOR_KEY)?
         .filter(|&color| color <= 0xff_ffff)
@@ -999,7 +1010,7 @@ fn main() -> Result<()> {
         .get_u32(STOPWATCH_COLOR_KEY)?
         .filter(|&color| color <= 0xff_ffff)
         .unwrap_or(DEFAULT_STOPWATCH_COLOR);
-    let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
+    let web_requests = web::Mailbox::default();
     let status = Arc::new(Mutex::new(Status {
         diagnostics,
         timer_presets: timer_presets.to_vec(),
@@ -1076,6 +1087,8 @@ fn main() -> Result<()> {
     let mut last_time_visible = true;
     let mut reconnect = reconnect::Reconnect::new(Instant::now());
     let mut sntp_attempt = None;
+    let mut last_stack_sample = Instant::now();
+    let mut last_stack = None;
     loop {
         if reboot_requested.load(Ordering::Acquire) {
             if reboot_started.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1) {
@@ -1259,7 +1272,7 @@ fn main() -> Result<()> {
                         redraw = true;
                     }
                 } else if alarm_menu {
-                    alarm_menu = !alarm.tap(x, y, &nvs)?;
+                    alarm_menu = !alarm.tap(x, y, twelve_hour, &nvs)?;
                     redraw = true;
                 } else if timer_menu {
                     if presets_menu {
@@ -1384,6 +1397,14 @@ fn main() -> Result<()> {
         was_pressed = point.is_some();
 
         let now = Instant::now();
+        if now.duration_since(last_stack_sample) >= Duration::from_secs(5) {
+            last_stack_sample = now;
+            let free_stack = task_stack_headroom();
+            if last_stack.is_none_or(|previous| free_stack < previous) {
+                log::info!("Main task minimum free stack: {free_stack} bytes");
+                last_stack = Some(free_stack);
+            }
+        }
         let link = if !wifi.is_started()? {
             reconnect::Link::Stopped
         } else if wifi.wifi().is_up()? {
@@ -1534,7 +1555,11 @@ fn main() -> Result<()> {
 
         let mut response = None;
         let mut restart_after_reply = false;
-        if let Ok((command, reply)) = requests.try_recv() {
+        let command = web_requests
+            .try_lock()
+            .ok()
+            .and_then(|mut pending| pending.take());
+        if let Some((command, reply)) = command {
             let update = || -> Result<(), &'static str> {
                 match command {
                     Command::ChangePassword { password } => {
@@ -1729,6 +1754,14 @@ fn main() -> Result<()> {
                             weather.set_zip(zip);
                         }
                     }
+                    Command::WeatherRefresh { minutes } => {
+                        if !weather::REFRESH_RANGE.contains(&minutes) {
+                            return Err("Enter a weather refresh interval from 15 to 240 minutes.");
+                        }
+                        nvs.set_u16(weather::REFRESH_KEY, minutes)
+                            .map_err(|_| "Could not save the weather refresh interval.")?;
+                        weather.refresh_minutes = minutes;
+                    }
                     Command::TimerPresets { presets } => {
                         if !presets.iter().all(timer::Preset::valid) {
                             return Err("Use 1–12 printable ASCII characters and a duration from 00:01 to 99:59 for each preset.");
@@ -1906,8 +1939,10 @@ fn main() -> Result<()> {
                 alarm_status_at = Some(Instant::now());
             }
             snapshot.zip.clone_from(&weather.zip);
-            snapshot.temperature = weather.temperature;
+            snapshot.temperature = weather.reading.map(|reading| reading.temperature);
+            snapshot.outdoor_humidity = weather.reading.and_then(|reading| reading.humidity);
             snapshot.weather = weather.status;
+            snapshot.weather_refresh_minutes = weather.refresh_minutes;
             snapshot.weather_location.clone_from(&weather.location);
             snapshot.indoor_model = indoor.model().name();
             snapshot.indoor_status = indoor.status();
@@ -1920,7 +1955,7 @@ fn main() -> Result<()> {
             snapshot.timer_done = alarm.alert() == Some(Alert::Timer);
         }
         if let Some((reply, outcome)) = response {
-            let _ = reply.send(outcome);
+            reply.complete(outcome);
             if restart_after_reply {
                 reboot_requested.store(true, Ordering::Release);
             }
@@ -1937,7 +1972,7 @@ fn main() -> Result<()> {
                     &mut canvas,
                     local.as_ref(),
                     twelve_hour,
-                    weather.temperature,
+                    weather.reading,
                     indoor.reading(),
                     online,
                     Some((alert, time_visible)),
@@ -1954,7 +1989,7 @@ fn main() -> Result<()> {
             } else if time_format_menu {
                 draw_time_format(&mut canvas, twelve_hour);
             } else if alarm_menu {
-                alarm.draw(&mut canvas);
+                alarm.draw(&mut canvas, twelve_hour);
             } else if timer_menu {
                 if presets_menu {
                     timer::draw_presets(&mut canvas, &timer_presets);
@@ -1982,7 +2017,7 @@ fn main() -> Result<()> {
                     &mut canvas,
                     local.as_ref(),
                     twelve_hour,
-                    weather.temperature,
+                    weather.reading,
                     indoor.reading(),
                     online,
                     None,

@@ -143,14 +143,20 @@
 </select></label>
 <button>Save sensor</button>
 </form>
-<form id="weather">
-<h3>Outdoor temperature</h3>
+<div role="group" aria-labelledby="outdoorHeading">
+<h3 id="outdoorHeading">Outdoor temperature and humidity</h3>
 <p id="outdoorLocation" hidden></p>
 <p id="outdoor"></p>
+<form id="weather">
 <label>US ZIP code <input id="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>
 <button>Save location</button>
-<p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</small></p>
 </form>
+<form id="weatherRefreshForm">
+<label>Refresh interval (minutes) <input id="weatherRefresh" type="number" min="15" max="240" step="1" value="15" required></label>
+<button>Save refresh interval</button>
+</form>
+<p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</small></p>
+</div>
 </section>
 <section id="device">
 <h2>Device</h2>
@@ -318,6 +324,7 @@ async function refresh(all = false, signal) {
     $('timerAlertSeconds').value = state.timer_ring_seconds;
     $('stopwatchColor').value = hexColor(state.stopwatch_color);
     $('zip').value = state.zip;
+    $('weatherRefresh').value = state.weather_refresh_minutes;
     $('indoorModel').value = state.indoor_model;
   }
   let alarmStatus = state.alarm[1] ? 'Waiting for clock time.' : 'Daily alarm off.';
@@ -341,7 +348,9 @@ async function refresh(all = false, signal) {
   $('outdoorLocation').textContent = state.weather_location ?? '';
   $('outdoorLocation').hidden = !state.weather_location;
   $('outdoor').textContent = state.temperature === null ? state.weather :
-    state.temperature + ' °F' + (state.weather === 'Updated' ? '' : ' · ' + state.weather);
+    state.temperature + ' °F' +
+    (state.outdoor_humidity == null ? '' : ' · ' + state.outdoor_humidity + '% RH') +
+    (state.weather === 'Updated' ? '' : ' · ' + state.weather);
   const [timerState, remaining] = state.timer;
   const runningOrPaused = timerState !== 'Ready';
   const editable = !runningOrPaused && !state.timer_done;
@@ -422,6 +431,7 @@ submit('alarm', () => {
 });
 submit('indoor', () => ({action:'indoor', model:$('indoorModel').value}));
 submit('weather', () => ({action:'weather', zip:$('zip').value.trim()}));
+submit('weatherRefreshForm', () => ({action:'weather_refresh', minutes:+$('weatherRefresh').value}));
 $('timer').onsubmit = event => {
   event.preventDefault();
   const duration = $('timerDuration');

@@ -1,5 +1,35 @@
 # Changelog
 
+Firmware releases are listed newest first. See [versioning and release process](#versioning-and-release-process) for how builds are named and recorded. Printable enclosure revisions are tracked in the [enclosure guide](docs/hardware/enclosure/README.md#revision-history).
+
+## 0.3.33 (2026-11-29)
+
+- Added a saved outdoor weather refresh interval of 15–240 minutes, with a 15-minute default. Failed requests still retry after five minutes.
+
+## 0.3.32 (2026-11-29)
+
+- Added outdoor relative humidity beside the temperature on the touchscreen and settings website. Both values use the same Open-Meteo request.
+
+## 0.3.31 (2026-11-29)
+
+- Moved the alarm time editor into the alarm module and restored the shared clock digit renderer to its 0.3.29 implementation. Initial hardware testing reported stable operation and confirmed that a touchscreen alarm edit saved successfully and appeared in the web settings.
+
+## 0.3.30 (2026-11-29)
+
+- Enlarged the on-clock alarm time, matched it to the clock's 12-hour or 24-hour setting, and added a tap-to-edit screen with Save and Cancel.
+
+## 0.3.29 (2026-11-29)
+
+- Reclaimed 10 KiB of task stack allocation for the heap after outdoor weather TLS failed with an mbedTLS allocation error. Added internal heap diagnostics before weather fetches. Outdoor weather recovered on the physical clock, with no further resets reported in the initial check.
+
+## 0.3.28 (2026-11-29)
+
+- Replaced the web-command channel with a single-entry synchronized mailbox. The 0.3.27 diagnostic build faulted while polling the channel with both local web listeners disabled. On-device stability verification is pending.
+
+## 0.3.27 (2026-11-29)
+
+- Increased the main task stack from 8 to 12 KiB and the weather worker stack from 12 to 16 KiB after 0.3.26 reports of resets with corrupted backtraces. Added serial logging of both tasks' minimum free stack. On-device stability verification is pending.
+
 ## 0.3.26 (2026-11-29)
 
 - Restored the release profile used by the verified DHT11 comparison build. Hardware testing reproduced the failure with `opt-level = "z"` alone. Confirmed that the DHT11 reads again on physical hardware running `0.3.26`.

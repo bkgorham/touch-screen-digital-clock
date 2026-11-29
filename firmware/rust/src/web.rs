@@ -3,8 +3,7 @@ use std::{
     net::Ipv4Addr,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, SyncSender},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     time::Duration,
 };
@@ -51,6 +50,8 @@ pub(crate) struct Status {
     pub next_alarm: Option<String>,
     pub zip: String,
     pub temperature: Option<i32>,
+    pub outdoor_humidity: Option<u8>,
+    pub weather_refresh_minutes: u16,
     pub weather: &'static str,
     pub weather_location: Option<String>,
     pub indoor_model: &'static str,
@@ -111,6 +112,9 @@ pub(crate) enum Command {
     Weather {
         zip: String,
     },
+    WeatherRefresh {
+        minutes: u16,
+    },
     TimerPresets {
         presets: [crate::timer::Preset; 3],
     },
@@ -129,7 +133,34 @@ pub(crate) enum Command {
     FactoryReset,
 }
 
-pub(crate) type Request = (Command, SyncSender<Result<(), &'static str>>);
+type CommandResult = Result<(), &'static str>;
+pub(crate) type Request = (Command, Arc<CommandReply>);
+pub(crate) type Mailbox = Arc<Mutex<Option<Request>>>;
+
+#[derive(Default)]
+pub(crate) struct CommandReply {
+    outcome: Mutex<Option<CommandResult>>,
+    ready: Condvar,
+}
+
+impl CommandReply {
+    pub(crate) fn complete(&self, outcome: CommandResult) {
+        *self.outcome.lock().unwrap() = Some(outcome);
+        self.ready.notify_one();
+    }
+
+    fn wait(&self) -> Option<CommandResult> {
+        let (outcome, _) = self
+            .ready
+            .wait_timeout_while(
+                self.outcome.lock().unwrap(),
+                Duration::from_secs(2),
+                |outcome| outcome.is_none(),
+            )
+            .unwrap();
+        *outcome
+    }
+}
 pub(crate) type SharedStatus = Arc<Mutex<Status>>;
 
 pub(crate) struct Servers {
@@ -140,14 +171,14 @@ pub(crate) struct Servers {
 pub(crate) fn start(
     password: SharedPassword,
     status: SharedStatus,
-    commands: SyncSender<Request>,
+    commands: Mailbox,
     reboot: Arc<AtomicBool>,
     maintenance: Arc<Mutex<()>>,
     tls: &'static crate::web_tls::Credentials,
     hostname: &str,
     ip: Ipv4Addr,
 ) -> Result<Servers> {
-    const HTTPS_STACK_BYTES: usize = 16 * 1024;
+    const HTTPS_STACK_BYTES: usize = 12 * 1024;
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: HTTPS_STACK_BYTES,
         max_open_sockets: 2,
@@ -276,12 +307,17 @@ pub(crate) fn start(
             } else {
                 "Saved"
             };
-            let (reply, answer) = mpsc::sync_channel(1);
-            let outcome = if commands.try_send((command, reply)).is_ok() {
-                answer.recv_timeout(Duration::from_secs(2)).ok()
-            } else {
-                None
+            let reply = Arc::new(CommandReply::default());
+            let queued = {
+                let mut pending = commands.lock().unwrap();
+                if pending.is_some() {
+                    false
+                } else {
+                    *pending = Some((command, Arc::clone(&reply)));
+                    true
+                }
             };
+            let outcome = queued.then(|| reply.wait()).flatten();
             let (status, text) = match outcome {
                 Some(Ok(())) => (200, success_message),
                 Some(Err(message)) => (400, message),

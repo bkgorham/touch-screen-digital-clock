@@ -12,11 +12,31 @@ Revision 12 is a two-piece enclosure for the original single Micro-B ESP32-2432S
 | [DHT11 reference STL](DHT11.stl) | Supplied sensor mesh used to size the DHT11 rear shell. |
 | [Editable Python model](enclosure.py) | Dimensions and mesh generation using the Python standard library |
 
+## Print and assemble
+
+Use the revision 12 front with either revision 12 rear. The assembled case measures **122 × 65.2 × 25 mm**.
+
+| Location | Fasteners |
+| --- | --- |
+| LCD PCB to front bezel | Four M2.5 × 4 mm plastic-threading screws |
+| Front bezel to rear | Six M2.5 × 14 mm pan-head plastic-threading screws |
+| DHT22 PCB | Two M2 × 4 mm plastic-threading screws |
+| DHT11 PCB edge clamps | Two M2 × 4 mm pan-head plastic-threading screws with heads about 3.8 mm wide |
+
+1. Open the combined 3MF in Bambu Studio, or import the front and your chosen rear STL in millimeters. The 3MF also contains the LCD, DHT11, and DHT22 fit references. Select the front and only the rear variant for your sensor. Both export with the exterior face down and the Y mirror already applied. If you reuse an older Bambu Studio plate, delete its enclosure objects and import the new STLs directly so the old mirror transform is cleared. Start with 0.20 mm layers and three perimeters. Check slicer preview around the vents and the small cable passage.
+2. Print the bezel first and dry-fit the board. Insert the glass into the front bezel from behind. It should seat in the pocket without touching the lip. Check that the lip clears the active display area, and test touch response at the edges.
+3. With USB power disconnected, mount the PCB to the bezel. The design has 2.0 mm square pilot holes for **M2.5 × 4 mm** plastic-threading screws. Test one screw gently for a snug fit and confirm the screw tip stays below the front face.
+4. Mount the sensor from inside with its grille facing the rear opening and the wiring end down. For the **DHT22**, seat the PCB holes on the standoffs and use two **M2 × 4 mm** plastic-threading screws. For the **DHT11**, place the PCB on the two ledges and use two **M2 × 4 mm pan-head plastic-threading screws** with heads about **3.8 mm** wide. Tighten just enough for each head to hold the PCB against its ledge. Route the wires through the internal divider notch to **CN1**. The bottom wall is closed. [Indoor sensor wiring](../../technical-reference.md#indoor-sensor)
+5. Mount the speaker inside the rear cover with its sound face toward the grille. Secure the speaker by its frame with thin double-sided mounting tape kept away from the cone and slots. Bring the leads out through the open end of the cradle, plug into **SPK / P4**, and tuck excess wire clear of BOOT, RESET, and the closure posts. [Speaker wiring](../../technical-reference.md#speaker)
+6. Test-fit your USB plug with the PCB on the taller standoffs and check that the photoresistor responds to light through the bezel. Route the harness clear of the closure posts. Close the shell with **six M2.5 × 14 mm** pan-head plastic-threading screws through the rear clearance holes into the bezel posts. The posts sit in matching pockets and provide about **3.2 mm** of thread engagement. Tighten the screws gradually on alternating sides so the seam closes evenly. Before fully tightening, verify that neither button is held down and that the speaker leads are clear of the seam. Recheck touch, light readings, and indoor temperature with the enclosure closed.
+
+Each long wall is **4 mm** thick, with **1.7 mm** of material between the screw pocket and the outside wall at its thinnest point. Each long edge has one fastener at the temperature sensor compartment and two at the LCD compartment. The lower middle fastener is offset from the sensor harness route.
+
 ## Check the fit
 
 The PCB outline is **86 × 50 mm** with mounting holes **78 × 42 mm** apart, based on the manufacturer’s drawing. The LCD’s active area is **57.6 × 43.2 mm**. The rear glass pocket is **69.9 × 50.9 mm** for the measured **69 × 50 mm** glass. At the front face the lip overlaps the previous opening by **7 mm** on the right (opposite the light sensor) and **2.5 mm** on the other three sides. The exterior opening is **60.4 × 45.9 mm** and narrows to **59.1 × 44.6 mm** below the **0.65 mm × 45°** bevel. The **1.6 mm** lip sits over the glass, whose touch surface is nominally **2.0 mm** behind the front face. The glass offset, **3.5 mm** glass-to-PCB spacing, and connector clearance are estimates. Compare these dimensions with your board before committing to both prints. [Manufacturer’s specification](../ESP32-2432S028R-datasheet.pdf) · [Mechanical drawing](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/3-Structure_Diagram/Dimensions.png)
 
-Measure with the display facing you and the Micro-B socket on the lower right. The editable model measures X rightward and Y upward from the bottom-left PCB corner. Verify that the R21 photoresistor lines up with the front opening and your cable’s molded plug fits the side cutout. If the glass sits proud or recessed, correct the glass-to-PCB spacing in the source. The R21 opening is at the lower left. The sensor compartment was widened by 5 mm to fit the AM2302 breakout, making the outer footprint **122 × 62 mm**. The revision 4 bezel fits the revision 3 rear shell. [Board schematic](../ESP32-2432S028R-schematic.pdf)
+Measure with the display facing you and the Micro-B socket on the lower right. The editable model measures X rightward and Y upward from the bottom-left PCB corner. Verify that the R21 photoresistor lines up with the front opening and your cable’s molded plug fits the side cutout. If the glass sits proud or recessed, correct the glass-to-PCB spacing in the source. The R21 opening is at the lower left. [Board schematic](../ESP32-2432S028R-schematic.pdf)
 
 The vent and screw positions come from the supplied AM2302 v1 STL, treated as millimeters. The PCB measures **38.8 × 22.32 mm** and its two mounting holes are **17.84 mm** apart. The sensor grille is **20.44 × 15.30 mm**. The rear opening adds **0.35 mm** clearance per edge, and the posts seat the PCB with the grille face **0.15 mm** behind the exterior surface. [DHT22 datasheet](../DHT22-datasheet.pdf)
 
@@ -34,22 +54,13 @@ With the USB on the lower right, the supplied 2.8-inch LCD model puts the screw 
 
 The model’s R21 footprint lies within the current light window, with at least **1.4 mm** modeled edge clearance. Its LCD outline also differs slightly from the measured glass on your board. The model is **69.6 mm** wide and its right edge extends about **0.65 mm** past the current aperture. The bezel continues to use the measured **69 × 50 mm** glass size. Verify the real glass offset during dry-fit.
 
+## Regenerate the meshes
+
 Edit the dimensions at the top of the source and regenerate the front and both rear STLs from the repository root.
 
 ```sh
 python3 docs/hardware/enclosure/enclosure.py
 ```
-
-## Print and assemble
-
-1. Open the combined 3MF in Bambu Studio, or import the front and your chosen rear STL in millimeters. The 3MF also contains the LCD, DHT11, and DHT22 fit references. Select the front and only the rear variant for your sensor. Both export with the exterior face down and the Y mirror already applied. If you reuse an older Bambu Studio plate, delete its enclosure objects and import the new STLs directly so the old mirror transform is cleared. Start with 0.20 mm layers and three perimeters. Check slicer preview around the vents and the small cable passage.
-2. Print the bezel first and dry-fit the board. Insert the glass into the front bezel from behind. It should seat in the pocket without touching the lip. Check that the lip clears the active display area, and test touch response at the edges.
-3. With USB power disconnected, mount the PCB to the bezel. The design has 2.0 mm square pilot holes for **M2.5 × 4 mm** plastic-threading screws. Test one screw gently for a snug fit and confirm the screw tip stays below the front face.
-4. Mount the sensor from inside with its grille facing the rear opening and the wiring end down. For the **DHT22**, seat the PCB holes on the standoffs and use two **M2 × 4 mm** plastic-threading screws. For the **DHT11**, place the PCB on the two ledges and use two **M2 × 4 mm pan-head plastic-threading screws** with heads about **3.8 mm** wide. Tighten just enough for each head to hold the PCB against its ledge. Route the wires through the internal divider notch to **CN1**. The bottom wall is closed. [Indoor sensor wiring](../../technical-reference.md#indoor-sensor)
-5. Mount the speaker inside the rear cover with its sound face toward the grille. Secure the speaker by its frame with thin double-sided mounting tape kept away from the cone and slots. Bring the leads out through the open end of the cradle, plug into **SPK / P4**, and tuck excess wire clear of BOOT, RESET, and the closure posts. [Speaker wiring](../../technical-reference.md#speaker)
-6. Test-fit your USB plug with the PCB on the taller standoffs and check that the photoresistor responds to light through the bezel. Route the harness clear of the closure posts. Close the shell with **six M2.5 × 14 mm** pan-head plastic-threading screws through the rear clearance holes into the bezel posts. The posts sit in matching pockets and provide about **3.2 mm** of thread engagement. Tighten the screws gradually on alternating sides so the seam closes evenly. Use the 14 mm length with the taller closure posts. Match the revision 12 front to a revision 12 rear so the extended posts seat fully. Before fully tightening, verify that neither button is held down and that the speaker leads are clear of the seam. Recheck touch, light readings, and indoor temperature with the enclosure closed.
-
-The revision 12 case is **122 × 65.2 × 25 mm**. Each long wall is **4 mm** thick, with **1.7 mm** of material between the screw pocket and the outside wall at its thinnest point. Each long edge has one fastener at the temperature sensor compartment and two at the LCD compartment. The lower middle fastener is offset from the sensor harness route.
 
 ## Revision history
 

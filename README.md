@@ -1,21 +1,27 @@
 # Touch Screen Digital Clock
 
-A touchscreen clock for the original micro-USB Sunton ESP32-2432S028R. The current firmware version is **0.3.26**.
+A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micro-B USB port**. The current firmware version is **0.3.33**.
 
-The settings site includes [device diagnostics](docs/user-guide.md#device-diagnostics) and three [timer presets](docs/user-guide.md#timer-presets) you can start from the touchscreen.
+## Get started
 
-- Calibrate the touchscreen at first boot, then connect to 2.4 GHz Wi-Fi for automatic time or set the date and time directly on the screen for offline use.
-- Set a daily alarm with snooze or a countdown on the clock and save your preferred countdown duration in the settings site. Add a passive speaker to the board's onboard amplifier for audible alerts.
-- Open **Info** after connecting to Wi-Fi to find the local HTTPS settings site. It supports time zone selection (default `America/New_York`), 12- or 24-hour time, shared or individual digit colors and a separate colon color, web password and hostname changes, and firmware updates.
-- Show indoor temperature and humidity with an optional DHT11 or DHT22, and outdoor temperature by US ZIP code. Use the onboard light sensor for automatic dimming or schedule the display to turn off overnight.
-- Use **Info → Set time** to adjust the clock locally. Use **Device → Factory reset** on the settings site to erase saved settings and regenerate the web certificate on the next Wi-Fi connection.
+| If you want to… | Read this first |
+| --- | --- |
+| Set up or use a clock | [End-user guide](docs/user-guide.md#start-here) |
+| Build and flash the firmware on a Mac | [Build and flash from source](docs/technical-reference.md#build-and-flash-from-source) |
+| Recover a clock over USB | [Flash over USB and preserve settings](docs/technical-reference.md#4-flash-over-usb-and-preserve-settings) |
+| Wire a speaker or temperature sensor | [Hardware and wiring](docs/technical-reference.md#hardware) |
+| Print a case | [Enclosure files and assembly](docs/hardware/enclosure/README.md) |
+| Check what changed | [Changelog and release process](CHANGELOG.md) |
 
-## Documentation
+For a new board, start with USB installation. On first boot, calibrate the touchscreen and connect to 2.4 GHz Wi-Fi or set the time manually. Once the clock joins your network, tap **Info** to find the local HTTPS settings address and setup password.
 
-- [End-user guide](docs/user-guide.md) for USB installation, first boot, everyday use, and Wi-Fi updates.
-- [Technical reference](docs/technical-reference.md) for macOS prerequisites, building and flashing, wiring, and certificate verification. It also covers [capturing a reset over USB](docs/technical-reference.md#capture-an-idle-reset). See [settings-preserving USB flashing](docs/technical-reference.md#4-flash-over-usb-and-preserve-settings), [two-slot USB flashing](docs/technical-reference.md#flash-both-ota-slots-over-usb) and [full USB erase and reinstall](docs/technical-reference.md#erase-the-board-and-reinstall-from-macos).
-- [Hardware documents](docs/technical-reference.md#hardware-document-sources) for the board datasheet and schematic and both DHT sensor datasheets.
-- [Changelog and versioning](CHANGELOG.md) for firmware revisions and the release process.
+## What the clock can do
+
+- Display the date and time in 12- or 24-hour format with configurable digit and colon colors.
+- Run a daily alarm with snooze or a countdown with three editable presets. Audible alerts use an optional speaker.
+- Adjust the backlight manually or with the onboard light sensor. A display-off schedule keeps time and alarms running, and a tap temporarily wakes the screen.
+- Show indoor temperature and humidity with an optional DHT11 or DHT22 and outdoor temperature and relative humidity by US ZIP code.
+- Manage settings, view diagnostics, and upload firmware over Wi-Fi from the local settings site.
 
 ## Credit
 

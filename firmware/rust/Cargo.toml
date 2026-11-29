@@ -1,6 +1,6 @@
 [package]
 name = "touch-screen-digital-clock"
-version = "0.3.26"
+version = "0.3.33"
 edition = "2021"
 
 [dependencies]

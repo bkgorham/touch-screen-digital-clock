@@ -7,9 +7,16 @@ use std::{
 use anyhow::{anyhow, ensure, Result};
 use esp_idf_svc::{
     http::client::{Configuration, EspHttpConnection, FollowRedirectsPolicy},
-    sys::esp_crt_bundle_attach,
+    sys::{
+        esp_crt_bundle_attach, heap_caps_get_free_size, heap_caps_get_largest_free_block,
+        MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL,
+    },
 };
 use serde_json::Value;
+
+pub(crate) const DEFAULT_REFRESH_MINUTES: u16 = 15;
+pub(crate) const REFRESH_RANGE: std::ops::RangeInclusive<u16> = 15..=240;
+pub(crate) const REFRESH_KEY: &str = "weather-refresh";
 
 pub(crate) fn valid_zip(zip: &str) -> bool {
     zip.is_empty() || (zip.len() == 5 && zip.bytes().all(|byte| byte.is_ascii_digit()))
@@ -17,8 +24,9 @@ pub(crate) fn valid_zip(zip: &str) -> bool {
 
 pub(crate) struct Weather {
     pub(crate) zip: String,
-    pub(crate) temperature: Option<i32>,
+    pub(crate) reading: Option<Reading>,
     pub(crate) location: Option<String>,
+    pub(crate) refresh_minutes: u16,
     pub(crate) status: &'static str,
     attempted: Option<Instant>,
     measured: Option<Instant>,
@@ -33,14 +41,23 @@ struct Location {
     longitude: f64,
 }
 
-type WeatherResult = (String, Option<String>, Result<i32>);
+#[derive(Clone, Copy)]
+pub(crate) struct Reading {
+    pub(crate) temperature: i32,
+    pub(crate) humidity: Option<u8>,
+}
+
+type WeatherResult = (String, Option<String>, Result<Reading>);
 
 impl Weather {
-    pub(crate) fn new(zip: String) -> Self {
+    pub(crate) fn new(zip: String, refresh_minutes: Option<u16>) -> Self {
         let mut weather = Self {
             zip: String::new(),
-            temperature: None,
+            reading: None,
             location: None,
+            refresh_minutes: refresh_minutes
+                .filter(|minutes| REFRESH_RANGE.contains(minutes))
+                .unwrap_or(DEFAULT_REFRESH_MINUTES),
             status: "",
             attempted: None,
             measured: None,
@@ -53,7 +70,7 @@ impl Weather {
 
     pub(crate) fn set_zip(&mut self, zip: String) {
         self.zip = zip;
-        self.temperature = None;
+        self.reading = None;
         self.location = None;
         self.attempted = None;
         self.measured = None;
@@ -72,8 +89,8 @@ impl Weather {
                     if zip == self.zip {
                         self.location = location;
                         match result {
-                            Ok(temperature) => {
-                                self.temperature = Some(temperature);
+                            Ok(reading) => {
+                                self.reading = Some(reading);
                                 self.measured = Some(Instant::now());
                                 self.status = "Updated";
                             }
@@ -94,11 +111,9 @@ impl Weather {
             }
         }
 
-        if self
-            .measured
-            .is_some_and(|at| at.elapsed() >= Duration::from_secs(1800))
-        {
-            self.temperature = None;
+        let refresh = Duration::from_secs(u64::from(self.refresh_minutes) * 60);
+        if self.measured.is_some_and(|at| at.elapsed() >= refresh * 2) {
+            self.reading = None;
             self.measured = None;
             self.status = "Weather unavailable";
         }
@@ -106,11 +121,12 @@ impl Weather {
         if !ready || self.zip.is_empty() || self.pending {
             return;
         }
-        let interval = if self.status == "Updated" { 900 } else { 300 };
-        if self
-            .attempted
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(interval))
-        {
+        let interval = if self.status == "Updated" {
+            refresh
+        } else {
+            Duration::from_secs(300)
+        };
+        if self.attempted.is_some_and(|at| at.elapsed() < interval) {
             return;
         }
         self.attempted = Some(Instant::now());
@@ -135,11 +151,22 @@ fn spawn_worker() -> std::io::Result<(SyncSender<String>, Receiver<WeatherResult
     let (output, results) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("weather".into())
-        .stack_size(12 * 1024)
+        .stack_size(10 * 1024)
         .spawn(move || {
             let mut coordinates = None;
+            let mut last_stack = None;
             while let Ok(zip) = jobs.recv() {
+                let caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+                let (free, largest) = unsafe {
+                    (heap_caps_get_free_size(caps), heap_caps_get_largest_free_block(caps))
+                };
+                log::info!("Weather fetch starting: internal heap {free} bytes free, largest block {largest} bytes");
                 let result = fetch_weather(&zip, &mut coordinates);
+                let free_stack = crate::task_stack_headroom();
+                if last_stack.is_none_or(|previous| free_stack < previous) {
+                    log::info!("Weather task minimum free stack: {free_stack} bytes");
+                    last_stack = Some(free_stack);
+                }
                 let name = coordinates
                     .as_ref()
                     .filter(|location| location.zip == zip)
@@ -152,7 +179,7 @@ fn spawn_worker() -> std::io::Result<(SyncSender<String>, Receiver<WeatherResult
     Ok((requests, results))
 }
 
-fn fetch_weather(zip: &str, coordinates: &mut Option<Location>) -> Result<i32> {
+fn fetch_weather(zip: &str, coordinates: &mut Option<Location>) -> Result<Reading> {
     if !coordinates
         .as_ref()
         .is_some_and(|location| location.zip == zip)
@@ -188,13 +215,20 @@ fn fetch_weather(zip: &str, coordinates: &mut Option<Location>) -> Result<i32> {
         ..
     } = coordinates.as_ref().unwrap();
     let response = get_json(&format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m&temperature_unit=fahrenheit"
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,relative_humidity_2m&temperature_unit=fahrenheit"
     ))?;
     let value = response["current"]["temperature_2m"]
         .as_f64()
         .filter(|value| (-99.0..=200.0).contains(value))
         .ok_or_else(|| anyhow!("invalid outdoor temperature"))?;
-    Ok(value.round() as i32)
+    let humidity = response["current"]["relative_humidity_2m"]
+        .as_f64()
+        .filter(|value| (0.0..=100.0).contains(value))
+        .map(|value| value.round() as u8);
+    Ok(Reading {
+        temperature: value.round() as i32,
+        humidity,
+    })
 }
 
 fn get_json(url: &str) -> Result<Value> {

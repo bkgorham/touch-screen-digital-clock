@@ -4,6 +4,11 @@ use std::{
 };
 
 use anyhow::Result;
+use embedded_graphics::{
+    mono_font::{ascii::FONT_10X20, MonoTextStyle},
+    prelude::*,
+    text::{Alignment, Text},
+};
 use esp_idf_svc::{hal::ledc::LedcDriver, nvs::EspDefaultNvs};
 
 use crate::{
@@ -23,6 +28,112 @@ pub(crate) const SNOOZE_BUTTON: (i32, u32) = (10, 146);
 pub(crate) const STOP_BUTTON: (i32, u32) = (164, 146);
 pub(crate) const ALERT_Y: i32 = 191;
 pub(crate) const ALERT_HEIGHT: u32 = 40;
+
+const TIME_PANEL: (i32, i32, u32, u32) = (10, 38, 300, 92);
+const TIME_KEYS: [(i32, &str); 4] = [
+    (10, "Hour -"),
+    (85, "Hour +"),
+    (160, "Min -"),
+    (235, "Min +"),
+];
+
+fn draw_time(canvas: &mut Canvas, minute: u16, twelve_hour: bool) {
+    let hour = minute / 60;
+    let display_hour = if twelve_hour {
+        (hour + 11) % 12 + 1
+    } else {
+        hour
+    };
+    Text::with_alignment(
+        &format!("{display_hour:02}:{:02}", minute % 60),
+        Point::new(160, 91),
+        MonoTextStyle::new(&FONT_10X20, FOREGROUND),
+        Alignment::Center,
+    )
+    .draw(canvas)
+    .unwrap();
+    if twelve_hour {
+        label(
+            canvas,
+            160,
+            122,
+            if hour < 12 { "AM" } else { "PM" },
+            FOREGROUND,
+            true,
+        );
+    }
+}
+
+struct TimeEditor {
+    minute: u16,
+    save_failed: bool,
+}
+
+impl TimeEditor {
+    pub(crate) fn draw(&self, canvas: &mut Canvas, twelve_hour: bool) {
+        canvas.reset(BACKGROUND);
+        label(canvas, 160, 24, "Set alarm time", ACCENT, true);
+        draw_time(canvas, self.minute, twelve_hour);
+        if twelve_hour {
+            key(canvas, 10, 111, 93, 25, "AM / PM", KEY);
+        }
+        for (x, text) in TIME_KEYS {
+            key(canvas, x, 144, 72, 36, text, KEY);
+        }
+        key(canvas, 10, 191, 146, 40, "Cancel", KEY);
+        key(
+            canvas,
+            164,
+            191,
+            146,
+            40,
+            if self.save_failed {
+                "Retry save"
+            } else {
+                "Save"
+            },
+            ACCENT,
+        );
+    }
+
+    pub(crate) fn tap(
+        &mut self,
+        x: i32,
+        y: i32,
+        twelve_hour: bool,
+        alarm: &mut Alarm,
+        nvs: &EspDefaultNvs,
+    ) -> bool {
+        if (191..231).contains(&y) {
+            match x {
+                10..=155 => return true,
+                164..=309 => match alarm.set_time(nvs, self.minute) {
+                    Ok(()) => return true,
+                    Err(error) => {
+                        log::warn!("Could not save the alarm time: {error}");
+                        self.save_failed = true;
+                    }
+                },
+                _ => {}
+            }
+        } else if twelve_hour && (10..103).contains(&x) && (111..136).contains(&y) {
+            self.minute = (self.minute + 720) % 1440;
+            self.save_failed = false;
+        } else if (144..180).contains(&y) {
+            let hour = self.minute / 60;
+            let minute = self.minute % 60;
+            self.minute = match x {
+                10..=81 => (hour + 23) % 24 * 60 + minute,
+                85..=156 => (hour + 1) % 24 * 60 + minute,
+                160..=231 => hour * 60 + (minute + 59) % 60,
+                235..=306 => hour * 60 + (minute + 1) % 60,
+                _ => return false,
+            };
+            self.save_failed = false;
+        }
+        false
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Alert {
@@ -88,6 +199,7 @@ fn next_daily(
 }
 
 pub(crate) struct Alarm {
+    time_editor: Option<TimeEditor>,
     minute: u16,
     enabled: bool,
     sound: bool,
@@ -103,6 +215,7 @@ pub(crate) struct Alarm {
 impl Alarm {
     pub(crate) fn load(nvs: &EspDefaultNvs) -> Result<Self> {
         Ok(Self {
+            time_editor: None,
             minute: nvs
                 .get_u16("alarm-minute")?
                 .filter(|&minute| minute < 1440)
@@ -249,25 +362,36 @@ impl Alarm {
         self.snoozed_until = None;
     }
 
-    pub(crate) fn draw(&self, canvas: &mut Canvas) {
-        canvas.reset(BACKGROUND);
-        label(canvas, 160, 30, "Daily alarm", ACCENT, true);
-        label(
-            canvas,
-            160,
-            70,
-            &format!("{:02}:{:02}", self.minute / 60, self.minute % 60),
-            FOREGROUND,
-            true,
-        );
-        for (x, text) in [
-            (10, "Hour -"),
-            (85, "Hour +"),
-            (160, "Min -"),
-            (235, "Min +"),
-        ] {
-            key(canvas, x, 85, 72, 37, text, KEY);
+    fn edit_time_at(&self, x: i32, y: i32) -> Option<TimeEditor> {
+        let (left, top, width, height) = TIME_PANEL;
+        ((left..left + width as i32).contains(&x) && (top..top + height as i32).contains(&y))
+            .then_some(TimeEditor {
+                minute: self.minute,
+                save_failed: false,
+            })
+    }
+
+    fn set_time(&mut self, nvs: &EspDefaultNvs, minute: u16) -> Result<()> {
+        if self.minute != minute {
+            nvs.set_u16("alarm-minute", minute)?;
+            self.minute = minute;
+            self.cancel_snooze();
         }
+        Ok(())
+    }
+
+    #[inline(never)]
+    pub(crate) fn draw(&self, canvas: &mut Canvas, twelve_hour: bool) {
+        if let Some(editor) = &self.time_editor {
+            editor.draw(canvas, twelve_hour);
+            return;
+        }
+        canvas.reset(BACKGROUND);
+        label(canvas, 160, 24, "Daily alarm", ACCENT, true);
+        let (x, y, width, height) = TIME_PANEL;
+        key(canvas, x, y, width, height, "", KEY);
+        draw_time(canvas, self.minute, twelve_hour);
+        label(canvas, 267, 122, "Tap to edit", FOREGROUND, false);
         key(
             canvas,
             10,
@@ -298,20 +422,25 @@ impl Alarm {
         key(canvas, 164, 191, 146, 40, "Test alarm", ACCENT);
     }
 
-    pub(crate) fn tap(&mut self, x: i32, y: i32, nvs: &EspDefaultNvs) -> Result<bool> {
-        if (85..122).contains(&y) {
-            let hour = self.minute / 60;
-            let minute = self.minute % 60;
-            self.minute = match x {
-                10..=81 => (hour + 23) % 24 * 60 + minute,
-                85..=156 => (hour + 1) % 24 * 60 + minute,
-                160..=231 => hour * 60 + (minute + 59) % 60,
-                235..=306 => hour * 60 + (minute + 1) % 60,
-                _ => return Ok(false),
-            };
-            nvs.set_u16("alarm-minute", self.minute)?;
-            self.cancel_snooze();
-        } else if (132..172).contains(&y) {
+    #[inline(never)]
+    pub(crate) fn tap(
+        &mut self,
+        x: i32,
+        y: i32,
+        twelve_hour: bool,
+        nvs: &EspDefaultNvs,
+    ) -> Result<bool> {
+        if let Some(mut editor) = self.time_editor.take() {
+            if !editor.tap(x, y, twelve_hour, self, nvs) {
+                self.time_editor = Some(editor);
+            }
+            return Ok(false);
+        }
+        if let Some(editor) = self.edit_time_at(x, y) {
+            self.time_editor = Some(editor);
+            return Ok(false);
+        }
+        if (132..172).contains(&y) {
             match x {
                 10..=155 => {
                     self.enabled = !self.enabled;
