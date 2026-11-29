@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.24` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `0.3.25` on the original micro-USB ESP32-2432S028R.
 
 ## Choose an installation method
 
@@ -21,7 +21,7 @@ This USB factory reset erases the entire flash, including both firmware slots, s
 
    ```sh
    PORT=/dev/cu.usbserial-XXXX
-   IMAGE=touch-clock-0.3.24-factory.bin
+   IMAGE=touch-clock-0.3.25-factory.bin
 
    test -r "$IMAGE" &&
      espflash erase-flash --chip esp32 --port "$PORT" &&
@@ -133,6 +133,18 @@ Under **Alarm and timer → Countdown timer**, edit the displayed time when the 
 On the clock, tap the stopwatch icon in the top-left corner. It defaults to yellow. To change it, choose **Stopwatch color** under **Alarm and timer → Countdown timer** and select **Save timer settings**. Use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel from either place. While the countdown is running or paused, the Timer screen uses the same large digits as the clock face. The clock keeps counting when you return to the clock face or close the website.
 
 When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save timer settings**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+
+### Timer presets
+
+In the web settings under **Alarm and timer → Countdown timer → Timer presets**, edit the three names and durations, then select **Save presets**. Enter 1–12 printable ASCII characters per name and a duration from **00:01** to **99:59**. The initial shortcuts are **Tea 03:00**, **Break 05:00**, and **Laundry 45:00**. Saved presets survive restarts and work without Wi-Fi once configured.
+
+On the clock, tap the stopwatch icon, then **Presets**, and tap a shortcut to start it immediately. To leave without starting a countdown, tap **Back**. Presets use the same completion alert as manual countdowns and leave the default countdown duration as set.
+
+## Device diagnostics
+
+Open the clock’s settings site, unlock it, and select **Diagnostics**. The page shows the firmware version, running OTA slot, uptime, latest restart reason, Wi-Fi status and signal in dBm, and most recent successful network time sync in UTC since boot. Setting the time manually does not count as a network sync.
+
+The clock keeps the most recent panic, watchdog, or brownout reset reason and the last firmware version and slot that passed startup checks. Both records survive restarts and clear with a factory reset. For the backtrace and events leading up to a reset, [capture the USB serial log](technical-reference.md#capture-an-idle-reset).
 
 ## Update firmware over Wi-Fi
 

@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware `0.3.24` on `main`.
+This reference covers firmware `0.3.25` on `main`.
 
 To update or recover a clock over USB while keeping its configuration, go directly to [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings).
 
@@ -50,6 +50,12 @@ The [enclosure guide](hardware/enclosure/README.md) includes printable STLs, an 
 The English specification is by Shenzhen Jingcai Intelligent Co., Ltd. The repository contains the original PDF bytes from the [archived manufacturer documentation](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf). The two-sheet board schematic is revision V0.1 and is stored as downloaded from the [ArdBoard mirror](https://www.ardboard.com/downloads/ESP32_2432S028R_Schematics.pdf). The sensor documentation includes Aosong's [DHT11 datasheet](hardware/DHT11-datasheet.pdf) from the [Electrónicos Caldas mirror](https://www.electronicoscaldas.com/datasheet/DHT11_Aosong.pdf) and [DHT22/AM2302 datasheet](hardware/DHT22-datasheet.pdf) from the [Adafruit mirror](https://cdn-shop.adafruit.com/datasheets/Digital%20humidity%20and%20temperature%20sensor%20AM2302.pdf). The project's software license does not apply to these PDFs.
 
 ## Firmware behavior
+
+### Diagnostics and timer presets
+
+The authenticated `GET /api/status` response includes device diagnostics and the three timer presets. RSSI is sampled every five seconds while online and cleared when the station goes offline. Successful SNTP callbacks capture UTC epoch seconds for the current boot. The `diag-crash` key stores the most recent panic, watchdog, or brownout reset reason. The `diag-image` key stores version and slot after successful startup frames and, when required, OTA confirmation. Each key retains one record. NVS writes for diagnostics are best effort.
+
+The authenticated `POST /api/control` action `timer_presets` validates and stores all three presets together as JSON under `timer-presets` in the settings namespace. Each preset contains a printable ASCII name of 1–12 characters and a duration of 1–5,999 seconds. Upgrades from firmware without presets use the initial three shortcuts until the user saves a custom set. A preset uses the existing countdown and alert path. Factory reset clears the custom presets and diagnostic history.
 
 Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors, seven configurable colors for the digits, colon, bell, and stopwatch, and five intermediate edge colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
@@ -194,7 +200,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.24 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.25 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -238,7 +244,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.24 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 0.3.25 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -253,7 +259,7 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.24-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.25-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
@@ -297,5 +303,8 @@ The bootloader uses separate `ota_0` and `ota_1` slots of 1,740,800 bytes each. 
 17. With Wi-Fi skipped, set a local date and time, confirm the time advances, reopen **Info → Set time**, and verify that a short test alarm can trigger offline.
 18. Change the time zone from `America/New_York` to `Etc/UTC` and confirm the displayed time changes immediately. Reboot and verify the selection persists. Confirm factory reset restores `America/New_York`.
 19. Open the HTTPS settings page in Brave, unlock it, and save a setting. Also visit the clock on port 80 and verify that it redirects to HTTPS. Match the HTTPS certificate fingerprint to the USB log. Verify that a regular restart on the same address reuses the certificate and that a confirmed factory reset generates a different fingerprint after network setup.
+
+20. Save three custom timer presets and reboot. Start one from **Stopwatch → Presets**, check the duration and completion alert, then start a manual countdown and confirm its default is unchanged.
+21. Open **Diagnostics**. Confirm the running slot and firmware against **Info**, check that uptime increases, and verify that the Wi-Fi signal and last network sync populate. After a reboot, confirm uptime restarts and the last healthy image is still listed. After an OTA update, confirm the slot and recorded image update.
 
 See the [end-user guide](user-guide.md) for the steps users follow on the screen.

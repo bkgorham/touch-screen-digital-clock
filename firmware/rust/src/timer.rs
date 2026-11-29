@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     draw_large_digits,
     setup::{key, label},
@@ -18,6 +20,53 @@ const ADJUST_BUTTONS: [(i32, i32, u32, &str, i32); 6] = [
     (10, 140, 146, "-10 min", -600),
     (164, 140, 146, "+10 min", 600),
 ];
+
+pub(crate) const PRESETS_KEY: &str = "timer-presets";
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Preset {
+    pub name: String,
+    pub seconds: u32,
+}
+
+impl Preset {
+    pub(crate) fn valid(&self) -> bool {
+        (1..=12).contains(&self.name.len())
+            && !self.name.trim().is_empty()
+            && self.name.bytes().all(|byte| (32..=126).contains(&byte))
+            && (1..=MAX_SECONDS).contains(&self.seconds)
+    }
+}
+
+pub(crate) fn default_presets() -> [Preset; 3] {
+    [("Tea", 180), ("Break", 300), ("Laundry", 2700)].map(|(name, seconds)| Preset {
+        name: name.into(),
+        seconds,
+    })
+}
+
+pub(crate) fn draw_presets(canvas: &mut Canvas, presets: &[Preset; 3]) {
+    canvas.reset(BACKGROUND);
+    label(canvas, 160, 31, "Timer presets", ACCENT, true);
+    for (i, preset) in presets.iter().enumerate() {
+        let title = format!(
+            "{}  {:02}:{:02}",
+            preset.name,
+            preset.seconds / 60,
+            preset.seconds % 60
+        );
+        key(canvas, 10, 52 + i as i32 * 45, 300, 40, &title, KEY);
+    }
+    key(canvas, 10, 191, 92, 40, "Back", KEY);
+}
+
+pub(crate) fn preset_at(x: i32, y: i32) -> Option<usize> {
+    (10..310).contains(&x).then_some(())?;
+    (0..3).find(|&index| {
+        let top = 52 + index as i32 * 45;
+        (top..top + 40).contains(&y)
+    })
+}
 
 pub(crate) struct Timer {
     default_seconds: u32,
@@ -115,9 +164,12 @@ impl Timer {
             label(canvas, 160, 162, state, FOREGROUND, true);
         }
         key(canvas, 10, 191, 92, 40, "Back", KEY);
-        if state != "Ready" {
-            key(canvas, 111, 191, 94, 40, "Cancel", KEY);
-        }
+        let middle = if state == "Ready" {
+            "Presets"
+        } else {
+            "Cancel"
+        };
+        key(canvas, 111, 191, 94, 40, middle, KEY);
         let action = match state {
             "Running" => "Pause",
             "Paused" => "Resume",

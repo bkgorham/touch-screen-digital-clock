@@ -1,6 +1,7 @@
 mod alarm;
 mod ambient;
 mod calibration;
+mod diagnostics;
 mod display_schedule;
 mod factory;
 mod identity;
@@ -51,7 +52,7 @@ use esp_idf_svc::{
     mdns::EspMdns,
     netif::EspNetif,
     nvs::{EspDefaultNvs, EspDefaultNvsPartition},
-    sntp::EspSntp,
+    sntp::{EspSntp, SntpConf},
     wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiEvent},
 };
 use mipidsi::{
@@ -853,6 +854,7 @@ fn draw_info(
 fn main() -> Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let booted_at = Instant::now();
     let reset_reason = unsafe { esp_idf_svc::sys::esp_reset_reason() };
     log::info!(
         "Clock firmware {} starting (reset reason {reset_reason})",
@@ -872,6 +874,7 @@ fn main() -> Result<()> {
     })?;
     let nvs_partition = EspDefaultNvsPartition::take()?;
     let mut nvs = EspDefaultNvs::new(nvs_partition, factory::SETTINGS_NAMESPACE.to_str()?, true)?;
+    let diagnostics = diagnostics::Diagnostics::load(&nvs, reset_reason);
     let mut zone = nvs
         .get_str(timezone::KEY, &mut [0; 64])?
         .and_then(timezone::find)
@@ -889,6 +892,9 @@ fn main() -> Result<()> {
     let web_password = Arc::new(Mutex::new(identity::Password::load(&nvs)?));
     let mut mdns = None;
     let mut sntp = None;
+    let last_sync = Arc::new(Mutex::new(None));
+    let mut rssi = None;
+    let mut rssi_sampled = None;
 
     let pins = peripherals.pins;
     let light_adc = AdcDriver::new(peripherals.adc1).and_then(|adc| {
@@ -967,6 +973,14 @@ fn main() -> Result<()> {
     let mut alarm = Alarm::load(&nvs)?;
     let mut alarm_menu = false;
     let mut timer = Timer::new(nvs.get_u16(timer::DEFAULT_KEY)?);
+    let mut timer_presets: [timer::Preset; 3] = nvs
+        .get_str(timer::PRESETS_KEY, &mut [0; 320])
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_str::<[timer::Preset; 3]>(value).ok())
+        .filter(|presets| presets.iter().all(timer::Preset::valid))
+        .unwrap_or_else(timer::default_presets);
+    let mut presets_menu = false;
     let mut timer_menu = false;
     let mut alarm_status_at: Option<Instant> = None;
     let mut info_menu = false;
@@ -987,6 +1001,8 @@ fn main() -> Result<()> {
         .unwrap_or(DEFAULT_STOPWATCH_COLOR);
     let (web_requests, requests) = mpsc::sync_channel::<web::Request>(4);
     let status = Arc::new(Mutex::new(Status {
+        diagnostics,
+        timer_presets: timer_presets.to_vec(),
         timezone: zone.name,
         bell_color,
         stopwatch_color,
@@ -1045,6 +1061,7 @@ fn main() -> Result<()> {
     });
     let health_since = Instant::now();
     let mut frames = 0;
+    let mut recorded_image = false;
     let mut was_pressed = false;
     let mut digits_pressed_at: Option<Instant> = None;
     let mut time_format_menu = false;
@@ -1245,7 +1262,21 @@ fn main() -> Result<()> {
                     alarm_menu = !alarm.tap(x, y, &nvs)?;
                     redraw = true;
                 } else if timer_menu {
-                    timer_menu = !timer.tap(x, y);
+                    if presets_menu {
+                        if (10..102).contains(&x) && (191..231).contains(&y) {
+                            presets_menu = false;
+                        } else if let Some(index) = timer::preset_at(x, y) {
+                            timer.start(timer_presets[index].seconds);
+                            presets_menu = false;
+                        }
+                    } else if timer.state().0 == "Ready"
+                        && (111..205).contains(&x)
+                        && (191..231).contains(&y)
+                    {
+                        presets_menu = true;
+                    } else {
+                        timer_menu = !timer.tap(x, y);
+                    }
                     redraw = true;
                 } else if let Some(editor) = time_editor.as_mut() {
                     match editor.tap(x, y) {
@@ -1367,6 +1398,18 @@ fn main() -> Result<()> {
             redraw = true;
         }
         let online = link == reconnect::Link::Online;
+        if !online {
+            rssi = None;
+            rssi_sampled = None;
+        } else if rssi_sampled.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(5)) {
+            rssi = wifi
+                .wifi_mut()
+                .driver_mut()
+                .get_ap_info()
+                .ok()
+                .map(|ap| ap.signal_strength);
+            rssi_sampled = Some(now);
+        }
         let address = if online {
             wifi.wifi()
                 .sta_netif()
@@ -1382,7 +1425,10 @@ fn main() -> Result<()> {
                 .is_none_or(|at: Instant| now.duration_since(at) >= Duration::from_secs(10))
         {
             sntp_attempt = Some(now);
-            match EspSntp::new_default() {
+            let sync = Arc::clone(&last_sync);
+            match EspSntp::new_with_callback(&SntpConf::default(), move |time| {
+                *sync.lock().unwrap() = Some(time.as_secs());
+            }) {
                 Ok(service) => sntp = Some(service),
                 Err(error) => log::warn!("Could not start network time: {error}"),
             }
@@ -1683,6 +1729,17 @@ fn main() -> Result<()> {
                             weather.set_zip(zip);
                         }
                     }
+                    Command::TimerPresets { presets } => {
+                        if !presets.iter().all(timer::Preset::valid) {
+                            return Err("Use 1–12 printable ASCII characters and a duration from 00:01 to 99:59 for each preset.");
+                        }
+                        let encoded = serde_json::to_string(&presets)
+                            .map_err(|_| "Could not encode timer presets.")?;
+                        nvs.set_str(timer::PRESETS_KEY, &encoded)
+                            .map_err(|_| "Could not save timer presets.")?;
+                        status.lock().unwrap().timer_presets = presets.to_vec();
+                        timer_presets = presets;
+                    }
                     Command::TimerDefault { seconds } => {
                         if !(1..=timer::MAX_SECONDS).contains(&seconds) {
                             return Err("Enter a duration from 1 second to 99 minutes 59 seconds.");
@@ -1714,6 +1771,7 @@ fn main() -> Result<()> {
                         }
                     }
                     Command::TimerStart { seconds } => {
+                        presets_menu = false;
                         if !timer.start(seconds) {
                             return Err("Enter a duration from 1 second to 99 minutes 59 seconds.");
                         }
@@ -1796,6 +1854,15 @@ fn main() -> Result<()> {
         }
         if web_server.is_some() {
             let mut snapshot = status.lock().unwrap();
+            snapshot.diagnostics.uptime_seconds = booted_at.elapsed().as_secs();
+            snapshot.diagnostics.last_sync = *last_sync.lock().unwrap();
+            snapshot.diagnostics.rssi = rssi;
+            snapshot.diagnostics.wifi = match link {
+                reconnect::Link::Stopped => "Stopped",
+                reconnect::Link::Disconnected => "Disconnected",
+                reconnect::Link::WaitingForAddress => "Waiting for address",
+                reconnect::Link::Online => "Online",
+            };
             snapshot.hostname.clone_from(&hostname);
             snapshot.address = address;
             snapshot.brightness = light_settings.percent;
@@ -1862,7 +1929,8 @@ fn main() -> Result<()> {
         let time_visible = alarm.clock_time_visible();
         if redraw
             || time_visible != last_time_visible
-            || ((setup.is_none() || verify_boot) && last_frame.elapsed() >= Duration::from_secs(1))
+            || ((setup.is_none() || !recorded_image)
+                && last_frame.elapsed() >= Duration::from_secs(1))
         {
             if let Some(alert) = alarm.alert() {
                 draw_clock(
@@ -1888,7 +1956,11 @@ fn main() -> Result<()> {
             } else if alarm_menu {
                 alarm.draw(&mut canvas);
             } else if timer_menu {
-                timer.draw(&mut canvas);
+                if presets_menu {
+                    timer::draw_presets(&mut canvas, &timer_presets);
+                } else {
+                    timer.draw(&mut canvas);
+                }
             } else if let Some(editor) = &time_editor {
                 editor.draw(&mut canvas);
             } else if info_menu {
@@ -1921,16 +1993,31 @@ fn main() -> Result<()> {
             present(&canvas)?;
             last_frame = Instant::now();
             last_time_visible = time_visible;
-            if verify_boot {
-                frames += 1;
-            }
+            frames = (frames + 1).min(3);
             redraw = false;
         }
         if verify_boot && frames >= 3 && health_since.elapsed() >= Duration::from_secs(3) {
             verify_boot = false;
             match update::confirm_running() {
                 Ok(()) => log::info!("OTA startup check passed"),
-                Err(error) => log::warn!("Could not confirm OTA firmware: {error}"),
+                Err(error) => {
+                    recorded_image = true;
+                    log::warn!("Could not confirm OTA firmware: {error}");
+                }
+            }
+        }
+        if !verify_boot
+            && !recorded_image
+            && frames >= 3
+            && health_since.elapsed() >= Duration::from_secs(3)
+        {
+            recorded_image = true;
+            if !reboot_requested.load(Ordering::Acquire) {
+                status
+                    .lock()
+                    .unwrap()
+                    .diagnostics
+                    .record_healthy_image(&mut nvs);
             }
         }
         thread::sleep(Duration::from_millis(30));

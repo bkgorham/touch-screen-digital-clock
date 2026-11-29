@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.25 (2026-11-28)
+
+- Added a web diagnostics page for firmware, OTA slot, uptime, reset reasons, Wi-Fi signal, and network time sync. The clock retains the latest abnormal reset and the last firmware to pass startup checks.
+- Added three named timer presets. Edit them on the website and start them from the stopwatch screen.
+- Enabled size-focused release compilation, reducing the OTA image by about 96 KiB.
+
 ## 0.3.24 (2026-11-28)
 
 - Replaced the Timer button with a top-left stopwatch icon, yellow by default with a saved web color setting.

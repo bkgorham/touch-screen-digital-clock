@@ -11,6 +11,10 @@
 .digit-color-row label{display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:.35rem;text-align:center;font-size:.8rem;margin:.4rem 0}
 #digitColors input[type=color],#bellColor,#stopwatchColor{height:1.7rem;box-sizing:border-box;padding:.2rem}
 .digit-color-row input{width:100%;max-width:3.5rem;min-width:0;margin:0}
+#timerPresets{border-top:1px solid #385463;margin-top:1rem;padding-top:1rem}
+.preset-row{display:flex;flex-wrap:wrap;gap:0 .5rem}
+#diagnostics dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.55rem}
+#diagnostics dd{margin:0;overflow-wrap:anywhere}
 </style>
 <main>
 <h1>Clock settings</h1>
@@ -18,14 +22,15 @@
 <form id="unlock">
 <label>Web password <input id="code" type="password" required minlength="8" maxlength="64" autocomplete="current-password" autocapitalize="none"></label>
 <button>Unlock</button>
-<p>Find the initial setup password under <strong>Web</strong> on the clock.</p>
+<p>Find the initial setup password under <strong>Info</strong> on the clock.</p>
 </form>
 <output id="message" aria-live="polite"></output>
 <div id="controls" hidden>
 <nav aria-label="Settings sections"><a href="#clock-display">Clock display</a>
 <a href="#alarms-timer">Alarm and timer</a>
 <a href="#environment">Environment</a>
-<a href="#device">Device</a></nav>
+<a href="#device">Device</a>
+<a href="#diagnostics">Diagnostics</a></nav>
 <section id="clock-display">
 <h2>Clock display</h2>
 <div id="displayBacklight" role="group" aria-labelledby="displayBacklightHeading">
@@ -110,6 +115,20 @@
 <label>Stopwatch color <input id="stopwatchColor" type="color" value="#ffff00"></label>
 <button>Save timer settings</button>
 </form>
+<div id="timerPresets">
+<h3>Timer presets</h3>
+<p>Save three shortcuts for the stopwatch screen. Enter a name up to 12 characters and a duration in MM:SS.</p>
+<form id="presetForm">
+<div id="presetRows"></div>
+<button>Save presets</button>
+</form>
+<template id="presetRow">
+<div class="preset-row">
+<label><span></span> <input class="preset-name" required maxlength="12" size="12" pattern="[ -~]{1,12}"></label>
+<label>Duration <input class="preset-duration" required size="5" maxlength="5" pattern="[0-9]{2}:[0-5][0-9]"></label>
+</div>
+</template>
+</div>
 </div>
 </section>
 <section id="environment">
@@ -161,6 +180,20 @@
 <button>Erase settings and restart</button>
 </form>
 </section>
+<section id="diagnostics">
+<h2>Device diagnostics</h2>
+<dl>
+<dt>Firmware</dt><dd id="diagFirmware"></dd>
+<dt>Running OTA slot</dt><dd id="diagSlot"></dd>
+<dt>Uptime</dt><dd id="diagUptime"></dd>
+<dt>Last restart reason</dt><dd id="diagReset"></dd>
+<dt>Wi-Fi status</dt><dd id="diagWifi"></dd>
+<dt>Wi-Fi signal</dt><dd id="diagRssi"></dd>
+<dt>Last network time sync (UTC)</dt><dd id="diagSync"></dd>
+<dt>Last abnormal reset recorded</dt><dd id="diagCrash"></dd>
+<dt>Last firmware to pass startup checks</dt><dd id="diagImage"></dd>
+</dl>
+</section>
 <button id="lock">Lock settings</button>
 </div>
 </main>
@@ -180,6 +213,32 @@ const hexColor = value => '#' + value.toString(16).padStart(6, '0');
 const digitInputs = ['hourTens', 'hourOnes', 'minuteTens', 'minuteOnes'];
 const pad = value => String(value).padStart(2, '0');
 const time = value => pad(Math.floor(value / 60)) + ':' + pad(value % 60);
+let savedPresets;
+const presetFields = Array.from({length: 3}, (_, index) => {
+  const row = $('presetRow').content.cloneNode(true);
+  row.querySelector('span').textContent = 'Preset ' + (index + 1);
+  const name = row.querySelector('.preset-name');
+  const duration = row.querySelector('.preset-duration');
+  duration.setAttribute('aria-label', 'Preset ' + (index + 1) + ' duration');
+  $('presetRows').append(row);
+  return {name, duration};
+});
+function showDiagnostics(data) {
+  const seconds = data.uptime_seconds;
+  const days = Math.floor(seconds / 86400);
+  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60];
+  $('diagFirmware').textContent = data.firmware;
+  $('diagSlot').textContent = data.slot ?? 'Unavailable';
+  $('diagUptime').textContent = (days ? days + 'd ' : '') + clock.map(pad).join(':');
+  $('diagReset').textContent = data.reset;
+  $('diagWifi').textContent = data.wifi;
+  $('diagRssi').textContent = data.rssi == null ? 'Unavailable' : data.rssi + ' dBm';
+  $('diagSync').textContent = data.last_sync == null ?
+    'None since boot' : new Date(data.last_sync * 1000).toISOString().slice(0, 19).replace('T', ' ');
+  $('diagCrash').textContent = data.last_abnormal_reset ?? 'None recorded';
+  $('diagImage').textContent = data.last_healthy_image ?? 'None recorded';
+}
+
 function lock(message = '') {
   version++;
   access = '';
@@ -206,6 +265,14 @@ async function refresh(all = false, signal) {
   const requestVersion = version;
   const state = await (await api('/api/status', undefined, signal)).json();
   if (requestVersion !== version) return;
+  showDiagnostics(state.diagnostics);
+  presetFields.forEach(({name, duration}, i) => {
+    const saved = savedPresets?.[i];
+    const current = state.timer_presets[i];
+    if (all || !saved || name.value === saved.name) name.value = current.name;
+    if (all || !saved || duration.value === time(saved.seconds)) duration.value = time(current.seconds);
+  });
+  savedPresets = state.timer_presets;
   if (all || +$('brightness').value === savedBrightness) {
     $('brightness').value = state.brightness;
     $('brightnessValue').value = state.brightness + '%';
@@ -366,6 +433,23 @@ $('timer').onsubmit = event => {
     return;
   }
   send({action: event.submitter?.value || 'timer_start', seconds: total});
+};
+$('presetForm').onsubmit = event => {
+  event.preventDefault();
+  const presets = presetFields.map(({name, duration}) => {
+    const [minutes, seconds] = duration.value.split(':').map(Number);
+    return {name: name.value.trim(), seconds: minutes * 60 + seconds};
+  });
+  if (presets.some(preset => !preset.name || !(preset.seconds >= 1 && preset.seconds <= 5999))) {
+    $('message').textContent = 'Enter a name and a duration from 00:01 to 99:59 for each preset.';
+    return;
+  }
+  send({action:'timer_presets', presets}, () => {
+    presetFields.forEach(({name, duration}, i) => {
+      name.value = savedPresets[i].name;
+      duration.value = time(savedPresets[i].seconds);
+    });
+  });
 };
 submit('timerAlert', () => ({action:'timer_alert_duration', seconds:+$('timerAlertSeconds').value,
   stopwatch_color:parseInt($('stopwatchColor').value.slice(1), 16)}));

@@ -21,6 +21,8 @@ use crate::identity::SharedPassword;
 
 #[derive(Default, Serialize)]
 pub(crate) struct Status {
+    pub diagnostics: crate::diagnostics::Diagnostics,
+    pub timer_presets: Vec<crate::timer::Preset>,
     pub hostname: String,
     #[serde(skip)]
     pub address: Option<Ipv4Addr>,
@@ -108,6 +110,9 @@ pub(crate) enum Command {
     },
     Weather {
         zip: String,
+    },
+    TimerPresets {
+        presets: [crate::timer::Preset; 3],
     },
     TimerDefault {
         seconds: u32,
