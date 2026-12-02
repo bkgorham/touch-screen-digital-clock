@@ -4,7 +4,7 @@ Revision 13 updates the front bezel of the two-piece enclosure for the original 
 
 | File | Purpose |
 | --- | --- |
-| [Combined slicer project](Touch%20Screen%20Digital%20Clock.3mf) | Revision 12 Bambu Studio project with the front, both rear variants, and the LCD and sensor fit references. |
+| [Combined slicer project](Touch%20Screen%20Digital%20Clock.3mf) | Bambu Studio project with the revision 13 front, both revision 12 rear variants, and the LCD and sensor fit references. |
 | [Front bezel STL](clock-front.stl) | Screen and light-sensor openings, PCB mounting points, and closure posts |
 | [DHT22 rear shell STL](clock-rear.stl) | Deeper rear with speaker grille, DHT22 vent and screw standoffs, and internal wire passage |
 | [DHT11 rear shell STL](clock-rear-dht11.stl) | Deeper rear with speaker grille, DHT11 vent, two PCB edge clamps, and an internal wire passage |
@@ -23,7 +23,7 @@ Use the revision 13 front with either revision 12 rear. The assembled case measu
 | DHT22 PCB | Two M2 × 4 mm plastic-threading screws |
 | DHT11 PCB edge clamps | Two M2 × 4 mm pan-head plastic-threading screws with heads about 3.8 mm wide |
 
-1. Open the combined 3MF in Bambu Studio, or import the front and your chosen rear STL in millimeters. The 3MF contains the revision 12 front. Delete that front and import the revision 13 front STL before slicing. The 3MF also contains the LCD, DHT11, and DHT22 fit references. Select the front and only the rear variant for your sensor. Both export with the exterior face down and the Y mirror already applied. If you reuse an older Bambu Studio plate, delete its enclosure objects and import the new STLs directly so the old mirror transform is cleared. Start with 0.20 mm layers and three perimeters. Check slicer preview around the vents and the small cable passage.
+1. Open the combined 3MF in Bambu Studio, or import the front and your chosen rear STL in millimeters. The 3MF also contains the LCD, DHT11, and DHT22 fit references. Select the front and only the rear variant for your sensor. Both export with the exterior face down and the Y mirror already applied. If you reuse an older Bambu Studio plate, delete its enclosure objects and import the new STLs directly so the old mirror transform is cleared. Start with 0.20 mm layers and three perimeters. Check slicer preview around the vents and the small cable passage.
 2. Print the bezel first and dry-fit the board. Insert the glass into the front bezel from behind. It should seat in the pocket without touching the lip. Check that the lip clears the active display area, and test touch response at the edges. After seating the PCB, check the USB plug and both buttons again with the rear fitted.
 3. With USB power disconnected, mount the PCB to the bezel. The design has 2.0 mm square pilot holes for **M2.5 × 4 mm** plastic-threading screws. Test one screw gently for a snug fit and confirm the screw tip stays below the front face.
 4. Mount the sensor from inside with its grille facing the rear opening and the wiring end down. For the **DHT22**, seat the PCB holes on the standoffs and use two **M2 × 4 mm** plastic-threading screws. For the **DHT11**, place the PCB on the two ledges and use two **M2 × 4 mm pan-head plastic-threading screws** with heads about **3.8 mm** wide. Tighten just enough for each head to hold the PCB against its ledge. Route the wires through the internal divider notch to **CN1**. The bottom wall is closed. [Indoor sensor wiring](../../technical-reference.md#indoor-sensor)
