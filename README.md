@@ -4,7 +4,7 @@ A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micr
 
 ## Get started
 
-Download the firmware and checksums from the [1.0.0 release](https://github.com/bkgorham/touch-screen-digital-clock/releases/tag/v1.0.0). The OTA image is for Wi-Fi updates. The factory image is for a clean USB install.
+Try the clock without building from source. Get the [prebuilt firmware and installation instructions](firmware/prebuilt/README.md), or download the same files from the [1.0.0 release](https://github.com/bkgorham/touch-screen-digital-clock/releases/tag/v1.0.0).
 
 | If you want to… | Read this first |
 | --- | --- |

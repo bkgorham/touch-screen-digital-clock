@@ -1,0 +1,2 @@
+4427ddbbd7da6f30584104f97e55a08fb6bf7dc22b5bf52f8e630a721cd11364  touch-clock-1.0.0.bin
+d7f682ff319ca1aab5afd1c86a49dc301e1b18431dae67b76c1d60c61b1229ee  touch-clock-1.0.0-factory.bin

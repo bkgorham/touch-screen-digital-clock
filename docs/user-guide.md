@@ -12,7 +12,7 @@ Use the [screen gallery](screenshots/README.md) to find the controls shown in th
 
 ## Choose an installation method
 
-An over-the-air (OTA) update installs firmware over Wi-Fi. A USB flash can preserve settings or erase the board, depending on which procedure you choose.
+The [prebuilt firmware folder](../firmware/prebuilt/README.md) contains both ready-to-use images. An over-the-air (OTA) update installs firmware over Wi-Fi. A USB flash can preserve settings or erase the board, depending on which procedure you choose.
 
 | Starting point | Installation method |
 | --- | --- |
