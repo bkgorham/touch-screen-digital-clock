@@ -23,6 +23,7 @@ const DEFAULT_RING_SECONDS: u16 = 30;
 const DEFAULT_TIMER_RING_SECONDS: u16 = 6;
 const TIMER_RING_SECONDS_KEY: &str = "timer-alert";
 const RING_SECONDS_KEY: &str = "alarm-duration";
+const LAST_OCCURRENCE_KEY: &str = "alarm-last";
 const SNOOZE_KEY: &str = "alarm-snooze";
 pub(crate) const SNOOZE_BUTTON: (i32, u32) = (10, 146);
 pub(crate) const STOP_BUTTON: (i32, u32) = (164, 146);
@@ -154,11 +155,15 @@ fn day_id(local: &libc::tm) -> i32 {
     local.tm_year * 400 + local.tm_yday
 }
 
+fn occurrence_id(local: &libc::tm, minute: u16) -> i32 {
+    day_id(local) * 1440 + i32::from(minute)
+}
+
 fn next_daily(
     now: libc::time_t,
     today: libc::tm,
     minute: u16,
-    last_day: i32,
+    last_occurrence: i32,
 ) -> Option<libc::time_t> {
     for days in 0..=1 {
         let mut day = today;
@@ -169,7 +174,7 @@ fn next_daily(
             let noon = unsafe { libc::mktime(&mut day) };
             day = local_at(noon)?;
         }
-        if day_id(&day) == last_day {
+        if occurrence_id(&day, minute) == last_occurrence {
             continue;
         }
         let hour = i32::from(minute / 60);
@@ -203,7 +208,8 @@ pub(crate) struct Alarm {
     minute: u16,
     enabled: bool,
     sound: bool,
-    last_day: i32,
+    last_occurrence: i32,
+    last_checked_occurrence: Option<i32>,
     current: Option<(Alert, Instant)>,
     snooze_minutes: u8,
     ring_seconds: u16,
@@ -214,15 +220,28 @@ pub(crate) struct Alarm {
 
 impl Alarm {
     pub(crate) fn load(nvs: &EspDefaultNvs) -> Result<Self> {
+        let minute = nvs
+            .get_u16("alarm-minute")?
+            .filter(|&minute| minute < 1440)
+            .unwrap_or(420);
+        let last_occurrence = match nvs.get_i32(LAST_OCCURRENCE_KEY)? {
+            Some(occurrence) => occurrence,
+            None => {
+                // Older builds stored only the day. Preserve its suppression
+                // for the schedule that was already saved during the upgrade.
+                let legacy_day = nvs.get_i32("alarm-day")?.unwrap_or(0);
+                let occurrence = legacy_day * 1440 + i32::from(minute);
+                nvs.set_i32(LAST_OCCURRENCE_KEY, occurrence)?;
+                occurrence
+            }
+        };
         Ok(Self {
             time_editor: None,
-            minute: nvs
-                .get_u16("alarm-minute")?
-                .filter(|&minute| minute < 1440)
-                .unwrap_or(420),
+            minute,
             enabled: nvs.get_u8("alarm-enabled")?.unwrap_or(0) != 0,
             sound: nvs.get_u8("alarm-sound")?.unwrap_or(1) != 0,
-            last_day: nvs.get_i32("alarm-day")?.unwrap_or(0),
+            last_occurrence,
+            last_checked_occurrence: None,
             current: None,
             snooze_minutes: nvs
                 .get_u8(SNOOZE_KEY)?
@@ -326,7 +345,7 @@ impl Alarm {
             let remaining = deadline.saturating_duration_since(Instant::now());
             now + remaining.as_millis().div_ceil(1000) as libc::time_t
         } else if self.enabled {
-            next_daily(now, local, self.minute, self.last_day)?
+            next_daily(now, local, self.minute, self.last_occurrence)?
         } else {
             return None;
         };
@@ -387,7 +406,18 @@ impl Alarm {
             return;
         }
         canvas.reset(BACKGROUND);
-        label(canvas, 160, 24, "Daily alarm", ACCENT, true);
+        label(
+            canvas,
+            160,
+            24,
+            if self.enabled {
+                "Daily alarm: Active"
+            } else {
+                "Daily alarm: Inactive"
+            },
+            ACCENT,
+            true,
+        );
         let (x, y, width, height) = TIME_PANEL;
         key(canvas, x, y, width, height, "", KEY);
         draw_time(canvas, self.minute, twelve_hour);
@@ -399,9 +429,9 @@ impl Alarm {
             146,
             40,
             if self.enabled {
-                "Alarm on"
+                "Deactivate alarm"
             } else {
-                "Alarm off"
+                "Activate alarm"
             },
             if self.enabled { ACCENT } else { KEY },
         );
@@ -472,14 +502,25 @@ impl Alarm {
         speaker: &mut LedcDriver<'_>,
     ) -> Result<bool> {
         let previous = self.alert();
-        if let Some(local) = local.filter(|_| self.enabled) {
-            let day = day_id(local);
+        if let Some(local) = local {
             let minute = (local.tm_hour * 60 + local.tm_min) as u16;
-            if minute == self.minute && day != self.last_day {
-                self.last_day = day;
-                nvs.set_i32("alarm-day", day)?;
-                self.cancel_snooze();
-                self.ring(Alert::Daily);
+            if minute == self.minute {
+                let occurrence = occurrence_id(local, minute);
+                let already_rang = occurrence == self.last_occurrence;
+                if self.last_checked_occurrence != Some(occurrence) {
+                    log::info!(
+                        "Daily alarm time reached ({:02}:{:02} local): active={}, speaker={}, already rang={already_rang}",
+                        local.tm_hour, local.tm_min, self.enabled, self.sound
+                    );
+                    self.last_checked_occurrence = Some(occurrence);
+                }
+                if self.enabled && !already_rang {
+                    nvs.set_i32(LAST_OCCURRENCE_KEY, occurrence)?;
+                    self.last_occurrence = occurrence;
+                    self.cancel_snooze();
+                    self.ring(Alert::Daily);
+                    log::info!("Daily alarm started");
+                }
             }
         }
         if self
@@ -502,7 +543,7 @@ impl Alarm {
         let tone_on = self.sound
             && self
                 .current
-                .is_some_and(|(_, start)| start.elapsed().as_millis() % 2000 < 350);
+                .is_some_and(|(_, start)| start.elapsed().as_millis() % 500 < 250);
         if tone_on != self.tone_on {
             speaker.set_duty(if tone_on {
                 speaker.get_max_duty() / 5

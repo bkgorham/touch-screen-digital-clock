@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `0.3.34` on the original micro-USB ESP32-2432S028R.
+This guide covers firmware `1.0.0` on the original micro-USB ESP32-2432S028R.
 
 ## Start here
 
@@ -8,7 +8,7 @@ This guide covers firmware `0.3.34` on the original micro-USB ESP32-2432S028R.
 2. On first boot, [calibrate the screen](#calibrate-the-touchscreen), then [connect to Wi-Fi](#set-up-wi-fi-on-the-clock) or [set the time manually](#set-the-time-without-wi-fi).
 3. For browser-based settings and updates, [open the clock’s HTTPS settings site](#open-the-settings-website).
 
-Once set up, jump to [alarm and timer](#use-the-clock-and-alarm), [display settings](#display-settings), [temperature readings](#temperature-and-humidity), or [maintenance](#maintenance-and-troubleshooting).
+Use the [screen gallery](screenshots/README.md) to find the controls shown in this guide. Once set up, jump to [alarm and timer](#use-the-clock-and-alarm), [display settings](#display-settings), [temperature readings](#temperature-and-humidity), or [maintenance](#maintenance-and-troubleshooting).
 
 ## Choose an installation method
 
@@ -28,12 +28,12 @@ An over-the-air (OTA) update installs firmware over Wi-Fi. A USB flash can prese
 This USB factory reset erases the entire flash, including both firmware slots, saved Wi-Fi, calibration, and the HTTPS certificate. It then installs the merged factory image at offset `0x0`, with the application in `ota_0`. Use a settings-preserving USB update from the table above to retain your configuration.
 
 1. Install `espflash` using the [macOS prerequisites](technical-reference.md#1-install-the-macos-prerequisites) and [ESP32 tool installation](technical-reference.md#2-install-the-esp32-build-and-flash-tools).
-2. Obtain the merged factory image. For a source checkout, see [Build a factory image](technical-reference.md#build-a-factory-image).
+2. Download `touch-clock-1.0.0-factory.bin` from the [1.0.0 release](https://github.com/bkgorham/touch-screen-digital-clock/releases/tag/v1.0.0), or [build a factory image](technical-reference.md#build-a-factory-image).
 3. Connect the board with a USB data cable. Run `ls /dev/cu.*` and identify the new port. Exit any serial monitor with **Ctrl+C**. Run the following from the directory containing the image and replace the example port with your board’s port.
 
    ```sh
    PORT=/dev/cu.usbserial-XXXX
-   IMAGE=touch-clock-0.3.34-factory.bin
+   IMAGE=touch-clock-1.0.0-factory.bin
 
    test -r "$IMAGE" &&
      espflash erase-flash --chip esp32 --port "$PORT" &&
@@ -88,22 +88,26 @@ Under **Clock display → Time zone**, choose a city or **Etc/UTC** and select *
 
 ## Use the clock and alarm
 
+[See example screens](screenshots/README.md#alarm-and-snooze).
+
 The clock face shows the weekday, month, day, and four-digit year once the time is set.
 
 - Tap **Display** to open brightness settings. Tap **Auto** to turn automatic dimming on or off. With Auto off, slide left or right to set **0–100%**, then tap **Save**. At **0%**, tap once to wake the display temporarily, then tap **Display** again to edit it.
 - To change the time format, press and hold the time digits for about one second, lift your finger, and tap **12-hour** or **24-hour**. You can also set it under **Clock display → Brightness and time format** on the website.
-- Tap the bell in the top-right corner to open the alarm settings. A slash through the bell means the daily alarm is off. The large alarm time follows the clock’s 12-hour or 24-hour setting. Tap the time to open the editor, use the hour and minute controls, and select **Save**. In 12-hour mode, **AM / PM** switches between morning and evening. Select **Cancel** to discard edits. Use the alarm screen to enable the daily alarm, enable the optional speaker, or test the alarm. The factory alarm time is 07:00. The daily alarm starts disabled, with speaker output enabled for when you turn the alarm on. If you previously muted it, turn on **Speaker on** or check **Enable speaker for alerts** in web settings.
+- Tap the bell in the top-right corner to open the alarm settings. A slash through the bell means the daily alarm is off. The large alarm time follows the clock’s 12-hour or 24-hour setting. Tap the time to open the editor, use the hour and minute controls, and select **Save**. In 12-hour mode, **AM / PM** switches between morning and evening. Select **Cancel** to discard edits. To schedule another alarm after one has already sounded today, save a different upcoming time and confirm that the header says **Daily alarm: Active**. Use **Activate alarm** or **Deactivate alarm** to change the schedule status. Use the alarm screen to enable the daily alarm, enable the optional speaker, or test the alarm. The factory alarm time is 07:00. The daily alarm starts disabled, with speaker output enabled for when you turn the alarm on. If you previously muted it, turn on **Speaker on** or check **Enable speaker for alerts** in web settings.
 - When the daily alarm sounds, tap **Snooze** to silence it and have it sound again, or tap **Stop** to dismiss it. The time flashes one second on and one second off while the alarm is active. The alarm stops automatically after the configured duration. For speaker installation, see the [speaker wiring](technical-reference.md#speaker).
 
 On the website, go to **Alarm and timer → Daily alarm**. Choose **Bell color** and select **Save alarm** to change the icon color. It defaults to yellow. Set **Snooze minutes** to 1–60 minutes (default **9**) and **Alarm duration (seconds)** to 1–600 seconds (default **30**), then select **Save alarm**. The duration applies to the daily alarm, snoozed alarms, and **Test alarm**. The website shows the next alarm date and time using the clock’s local time zone and 12-hour or 24-hour format and indicates when snooze is active and when the alarm will sound again. You can also snooze a ringing daily alarm from this page. **Stop alert** cancels an active snooze. A pending snooze clears if the clock restarts.
 
 ## Use the countdown timer
 
+[See example screens](screenshots/README.md#countdown-and-presets).
+
 Under **Alarm and timer → Countdown timer**, edit the displayed time when the timer is **Ready**. Enter minutes and seconds as `MM:SS`, from **00:01** to **99:59**. Select **Start** for a one-time countdown or **Save as default** to reuse that duration. The factory default is **05:00**, and the saved default survives a restart. The same field shows the remaining time while the timer is running or paused.
 
 On the clock, tap the stopwatch icon in the top-left corner. It defaults to yellow. To change it, choose **Stopwatch color** under **Alarm and timer → Countdown timer** and select **Save timer settings**. Use **−10 min** and **+10 min** for large adjustments, or the one-minute and ten-second buttons for smaller changes. These adjustments apply to the next countdown only. You can pause, resume, or cancel from either place. While the countdown is running or paused, the Timer screen uses the same large digits as the clock face. The clock keeps counting when you return to the clock face or close the website.
 
-When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps during the alert. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save timer settings**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
+When the countdown ends, the clock displays **Timer done** and flashes **00:00** one second on and one second off. With the speaker enabled, it also beeps twice per second during the alert, matching the daily alarm. The alert defaults to **6 seconds**. Change it using **Alert duration (seconds)** in the **Countdown timer** group. Enter 1–600 seconds and select **Save timer settings**. Tap the clock or select **Stop alert** on the site to dismiss it. The countdown clears when the clock restarts.
 
 ### Timer presets
 
@@ -112,6 +116,8 @@ In the web settings under **Alarm and timer → Countdown timer → Timer preset
 On the clock, tap the stopwatch icon, then **Presets**, and tap a shortcut to start it immediately. To leave without starting a countdown, tap **Back**. Presets use the same completion alert as manual countdowns and leave the default countdown duration as set.
 
 ## Display settings
+
+[See example screens](screenshots/README.md#display-and-scheduling).
 
 Use **Display** on the clock for the backlight and schedule. Use **Clock display** on the website for time zone, colors, and sensor calibration.
 
@@ -137,6 +143,8 @@ The schedule starts disabled with **11:00 PM off** and **7:00 AM on**. It uses t
 In the settings website, open **Clock display → Clock digit colors**. Choose **Digits and colon** and select **Save all colors** to apply one color to the whole time display. To set the colon or any numeral separately, use the row of pickers in clock-face order (two hour digits, colon, two minute digits) and select **Save individual colors**. The clock remembers all five colors after restart.
 
 ## Temperature and humidity
+
+[See example screens](screenshots/README.md#indoor-and-outdoor-readings).
 
 Indoor measurements use an optional wired sensor. Outdoor readings use the saved US ZIP code and requires internet access.
 
@@ -165,11 +173,13 @@ The first OTA-capable build is `0.2.0-alpha.10`. If your clock runs an earlier v
 To watch the upload and reboot in Terminal, [open the USB serial monitor without flashing](technical-reference.md#monitor-the-clock-over-usb-without-flashing) before you start the update. If the clock restarts while idle, [capture the serial log to a file](technical-reference.md#capture-an-idle-reset).
 
 1. On the clock, tap **Info** (called **Web** in earlier firmware), open the displayed address, and unlock it.
-2. Under **Firmware update**, choose the [clock application .bin](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
+2. Under **Firmware update**, choose `touch-clock-1.0.0.bin` from the [1.0.0 release](https://github.com/bkgorham/touch-screen-digital-clock/releases/tag/v1.0.0), or [build the OTA application image](technical-reference.md#build-an-ota-update-file). Use the merged factory image only for USB.
 3. Select **Upload and restart**. Keep the clock powered. The upload tab pauses settings requests during restart and reloads once the clock responds from a fresh boot. If it cannot confirm a restart, check the version under **Info** and reload the page manually.
 4. After the clock reconnects, tap **Info** and open the address it shows. When upgrading from an HTTP-only version, [verify the new HTTPS certificate](technical-reference.md#verify-the-web-certificate) before trusting it. Check the firmware version and unlock with your saved web password.
 
 ### Device diagnostics
+
+[See example screens](screenshots/README.md#device-settings-and-diagnostics).
 
 Open the clock’s settings site, unlock it, and select **Diagnostics**. The page shows the firmware version, running OTA slot, uptime, latest restart reason, Wi-Fi status and signal in dBm, and most recent successful network time sync in UTC since boot. Setting the time manually does not count as a network sync.
 

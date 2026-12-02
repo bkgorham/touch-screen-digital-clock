@@ -2,6 +2,24 @@
 
 Firmware releases are listed newest first. See [versioning and release process](#versioning-and-release-process) for how builds are named and recorded. Printable enclosure revisions are tracked in the [enclosure guide](docs/hardware/enclosure/README.md#revision-history).
 
+## 1.0.0 (2026-12-01)
+
+- First stable release for the original single Micro-B ESP32-2432S028R. Includes touchscreen setup, local HTTPS settings, daily alarm with snooze, timer presets, display scheduling, indoor and outdoor readings, and OTA updates.
+- Includes the screen gallery and the revision 13 front bezel, which adds 1 mm of clearance between the touchscreen and bezel lip.
+- Packaged the OTA application and merged USB factory images. The daily alarm, snooze, and timer audio were verified on the pre-release firmware. The 1.0.0 images passed build and packaging checks.
+
+## 0.3.37 (2026-12-01)
+
+- Clarified the daily alarm status and touchscreen controls. Added serial diagnostics when the clock reaches the scheduled time. On-device testing confirmed that the daily alarm fired at the scheduled time and that snooze worked. Added a screen gallery for the touchscreen and web settings.
+
+## 0.3.36 (2026-12-01)
+
+- Fixed a daily alarm scheduling bug that could skip a new time after an earlier alarm had already sounded the same day.
+
+## 0.3.35 (2026-12-01)
+
+- Changed alarm and countdown audio to two beeps per second, with 250 ms on and 250 ms off at 2.5 kHz.
+
 ## 0.3.34 (2026-11-29)
 
 - Kept weather polling and LCD drawing out of the main loop’s function body at compile time, and removed a temporary humidity string allocation. Initial on-device verification showed no resets after boot, a completed weather fetch, and successful saves of multiple refresh intervals from the web settings. The underlying cause of the earlier resets remains unconfirmed.

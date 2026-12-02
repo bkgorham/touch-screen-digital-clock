@@ -1,12 +1,15 @@
 # Touch Screen Digital Clock
 
-A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micro-B USB port**. The current firmware version is **0.3.34**.
+A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micro-B USB port**. The current firmware version is **1.0.0**.
 
 ## Get started
+
+Download the firmware and checksums from the [1.0.0 release](https://github.com/bkgorham/touch-screen-digital-clock/releases/tag/v1.0.0). The OTA image is for Wi-Fi updates. The factory image is for a clean USB install.
 
 | If you want to… | Read this first |
 | --- | --- |
 | Set up or use a clock | [End-user guide](docs/user-guide.md#start-here) |
+| See the touchscreen and web settings | [Screen gallery](docs/screenshots/README.md) |
 | Build and flash the firmware on a Mac | [Build and flash from source](docs/technical-reference.md#build-and-flash-from-source) |
 | Recover a clock over USB | [Flash over USB and preserve settings](docs/technical-reference.md#4-flash-over-usb-and-preserve-settings) |
 | Wire a speaker or temperature sensor | [Hardware and wiring](docs/technical-reference.md#hardware) |

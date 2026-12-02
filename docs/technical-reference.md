@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware **0.3.34** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
+This reference covers firmware **1.0.0** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
 
 - [Build on a new Mac](#build-and-flash-from-source)
 - [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings), [flash both slots](#flash-both-ota-slots-over-usb), or [erase and reinstall](#erase-the-board-and-reinstall-from-macos)
@@ -71,7 +71,7 @@ export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
-The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `0.3.34` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
+The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `1.0.0` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
 
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
@@ -92,7 +92,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 0.3.34 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 1.0.0 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -136,7 +136,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 0.3.34 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 1.0.0 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -151,14 +151,14 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-0.3.34-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-1.0.0-factory.bin
 ```
 
 Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
 
 ## Build an OTA update file
 
-After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-ota.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
+After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-1.0.0.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
 
 ```sh
 build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
@@ -167,7 +167,7 @@ espflash save-image --chip esp32 --flash-size 4mb \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-ota.bin
+  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-1.0.0.bin
 ```
 
 The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot and erases flash sectors incrementally while writing. The USB serial log reports upload start, the first write, progress, and verification. After the transfer, it verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted. A successful upload response requests that the browser close its connection. The upload tab pauses normal polling, waits eight seconds, then probes with bounded HEAD requests until it sees a new boot identifier. A reload displays the version that actually booted.
@@ -285,7 +285,7 @@ Wi-Fi operates in station mode. The first-boot screen collects the SSID and pass
 
 The on-screen time editor sets the local date and time using the configured POSIX timezone and sets seconds to zero. It rejects dates and times that cannot be represented in that timezone. The clock starts SNTP after the network interface comes up, and a later network sync supersedes manual time. The settings site offers a curated list of IANA zone names mapped to recurring POSIX rules for ESP-IDF Newlib. NVS stores the selected name. An absent or unrecognized name defaults to `America/New_York`. Saving applies the rule without changing the stored UTC time or the monotonic countdown. The display, manual time editor, and daily alarm use the active rule. Firmware updates carry any changes to jurisdiction rules. NVS also stores brightness, time format, alarm time, alarm and speaker enable flags, and the last day on which the alarm triggered.
 
-The alarm matches the local hour and minute once per day. Its duration is stored in NVS, defaults to 30 seconds, and applies to daily, snoozed, and test alarms. While an alarm is active, the time and AM/PM indicator alternate between visible and hidden once per second using the monotonic elapsed time. The alarm controls stay visible. The snooze interval is saved in NVS and defaults to nine minutes. The pending snooze uses a monotonic deadline in memory, so clock corrections affect the displayed next local time while preserving the delay. The status endpoint reports the next scheduled local date and time in the configured 12-hour or 24-hour format, ringing state, and pending snooze. Daily alarms take priority over test and timer alerts. When enabled, the speaker outputs a 2.5 kHz tone in short bursts. The speaker-enable setting applies to daily alarms and countdown alerts.
+The alarm matches the configured local hour and minute. The saved last occurrence includes both the day and scheduled minute, so changing the time can schedule another alarm the same day. Changing the bell color or sound leaves the occurrence intact. The serial log reports when the local clock reaches the scheduled minute, including whether the schedule is active, the speaker is enabled, and the occurrence has already rung. Its duration is stored in NVS, defaults to 30 seconds, and applies to daily, snoozed, and test alarms. While an alarm is active, the time and AM/PM indicator alternate between visible and hidden once per second using the monotonic elapsed time. The alarm controls stay visible. The snooze interval is saved in NVS and defaults to nine minutes. The pending snooze uses a monotonic deadline in memory, so clock corrections affect the displayed next local time while preserving the delay. The status endpoint reports the next scheduled local date and time in the configured 12-hour or 24-hour format, ringing state, and pending snooze. Daily alarms take priority over test and timer alerts. When enabled, the speaker outputs a 2.5 kHz tone for 250 ms followed by 250 ms of silence, repeated during the alert. The speaker-enable setting applies to daily alarms and countdown alerts.
 
 ### Wi-Fi and local web settings
 
