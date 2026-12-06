@@ -982,6 +982,9 @@ fn main() -> Result<()> {
         &TimerConfig::new().frequency(2500.Hz()),
     )?;
     let mut speaker = LedcDriver::new(peripherals.ledc.channel2, audio_timer, pins.gpio26)?;
+    // SC8002B shutdown is active high. Release the line for the external pull-up.
+    let mut amp_shutdown = PinDriver::output_od(pins.gpio22)?;
+    amp_shutdown.set_high()?;
     let mut alarm = Alarm::load(&nvs)?;
     let mut alarm_menu = false;
     let mut timer = Timer::new(nvs.get_u16(timer::DEFAULT_KEY)?);
@@ -1103,7 +1106,7 @@ fn main() -> Result<()> {
             alarm.ring(Alert::Timer);
             redraw = true;
         }
-        redraw |= alarm.tick(local.as_ref(), &nvs, &mut speaker)?;
+        redraw |= alarm.tick(local.as_ref(), &nvs, &mut speaker, &mut amp_shutdown)?;
         let point = read_touch(&mut touch)?.map(|raw| {
             let (x, y) = calibration.map(raw);
             (x.clamp(0, WIDTH as i32 - 1), y.clamp(0, HEIGHT as i32 - 1))

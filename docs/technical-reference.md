@@ -1,6 +1,6 @@
 # Technical reference
 
-This reference covers firmware **1.0.0** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
+This reference covers firmware **1.0.6** on `main`. For first boot and everyday use, see the [end-user guide](user-guide.md).
 
 - [Build on a new Mac](#build-and-flash-from-source)
 - [Flash over USB and preserve settings](#4-flash-over-usb-and-preserve-settings), [flash both slots](#flash-both-ota-slots-over-usb), or [erase and reinstall](#erase-the-board-and-reinstall-from-macos)
@@ -71,7 +71,7 @@ export CARGO_TARGET_DIR=/tmp/touch-clock-0.3.11-build
 cargo build --release --locked
 ```
 
-The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `1.0.0` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
+The standard release command applies the profile in `firmware/rust/Cargo.toml`. Firmware `1.0.6` uses `opt-level = "s"` and Cargo's default LTO and code generation settings. Hardware testing reproduced a DHT11 read failure on `0.3.25` with `opt-level = "z"` even when the other settings matched the working profile. The DHT11 was confirmed working on physical hardware with the standard `0.3.26` release build.
 
 The first build downloads ESP-IDF 5.4.2, the pinned Espressif mDNS component, and the locked Rust dependencies. If you previously saw `Output directory contains spaces`, rerun with the export above. Cargo uses the new output directory on the next build. Cargo defaults to a shared, space-free ESP-IDF tools directory at `/tmp/.embuild/espressif`. If you override `ESP_IDF_TOOLS_INSTALL_DIR`, keep that value consistent when reusing a build directory. A CMake error saying a source “does not match the source … used to generate cache” means the build directory was configured with a different SDK location. Restore the original tools path or choose a fresh, space-free `CARGO_TARGET_DIR` and rebuild. Use that same output directory for flashing.
 
@@ -92,7 +92,7 @@ espflash flash --monitor --flash-size 4mb \
   "$build_dir/touch-screen-digital-clock"
 ```
 
-Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 1.0.0 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
+Select the board's serial port when prompted. If the tool cannot connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and retry. After flashing, press **RESET** if the board does not restart. Check for `Clock firmware 1.0.6 starting` in the serial log, or check the version and **Running: ota_0** under **Info**. Complete touch calibration if prompted. With no saved Wi-Fi credentials, the clock opens the setup screen. Enter the network name and password and check that the displayed time updates after synchronization, or use **Set time** to start the clock offline. Press **Ctrl+C** to leave the serial monitor.
 
 ## Flash both OTA slots over USB
 
@@ -136,7 +136,7 @@ test -r "$build_dir/bootloader.bin" &&
     --target-app-partition ota_0 "$build_dir/touch-screen-digital-clock"
 ```
 
-Check the serial log for `Clock firmware 1.0.0 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
+Check the serial log for `Clock firmware 1.0.6 starting` and complete touch calibration. If the reinstall is interrupted after erasing, run the flash command again with the same build files. To update over USB and keep saved settings, use the [settings-preserving USB command](#4-flash-over-usb-and-preserve-settings).
 
 If you already have a merged factory image, use the [factory image procedure in the end-user guide](user-guide.md#flash-a-factory-image-on-macos). The website’s **Device → Factory reset** clears the application settings and restarts the installed firmware. The USB procedure erases the entire flash and reinstalls the bootloader, partition table, and application.
 
@@ -151,14 +151,14 @@ espflash save-image --chip esp32 --flash-size 4mb --merge \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/touch-clock-1.0.0-factory.bin
+  "$build_dir/touch-screen-digital-clock" target/touch-clock-1.0.6-factory.bin
 ```
 
-Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
+Follow [Flash a factory image on macOS](user-guide.md#flash-a-factory-image-on-macos) from the `target` directory and set `IMAGE=touch-clock-1.0.6-factory.bin`. To preserve settings over USB, use the [settings-preserving flash procedure](#4-flash-over-usb-and-preserve-settings).
 
 ## Build an OTA update file
 
-After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-1.0.0.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
+After a successful release build, run these commands from `firmware/rust` in the same Terminal session. Upload the generated `target/ota/touch-clock-1.0.6.bin` using [Update firmware over Wi-Fi](user-guide.md#update-firmware-over-wi-fi).
 
 ```sh
 build_dir="${CARGO_TARGET_DIR:?Set CARGO_TARGET_DIR to the directory used to build}/xtensa-esp32-espidf/release"
@@ -167,7 +167,7 @@ espflash save-image --chip esp32 --flash-size 4mb \
   --bootloader "$build_dir/bootloader.bin" \
   --partition-table "$build_dir/partition-table.bin" \
   --target-app-partition ota_0 \
-  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-1.0.0.bin
+  "$build_dir/touch-screen-digital-clock" target/ota/touch-clock-1.0.6.bin
 ```
 
 The settings site authenticates the upload with the clock's web password. It streams the image to the inactive OTA slot and erases flash sectors incrementally while writing. The USB serial log reports upload start, the first write, progress, and verification. After the transfer, it verifies the clock image marker and ESP-IDF image, then selects that slot and restarts. The marker distinguishes clock builds from unrelated images. Use application binaries you trust and upload from a trusted local network. The running firmware remains selected if a transfer fails validation or is interrupted. A successful upload response requests that the browser close its connection. The upload tab pauses normal polling, waits eight seconds, then probes with bounded HEAD requests until it sees a new boot identifier. A reload displays the version that actually booted.
@@ -190,6 +190,25 @@ The default target is the original micro-USB ESP32-2432S028R with a 2.8-inch ILI
 ### Speaker
 
 With USB power disconnected, plug a passive speaker rated for your board revision into the two-pin **SPK / P4** output marked **Speak** in the datasheet. The onboard amplifier drives both pins. Keep both speaker terminals isolated from ground. The firmware sends a 2.5 kHz PWM tone to the amplifier input. The speaker and backlight use separate LEDC timers so tone frequency changes keep the backlight PWM independent.
+
+### Onboard amplifier shutdown modification
+
+On the original single-Micro-B board, the schematic ties the SC8002B shutdown input (U5 pin 1) to ground. The amplifier therefore stays enabled while the clock runs. A clock with this wiring can emit a faint chirp during LCD updates even when the speaker output is idle. The original board has no firmware-controlled connection to that shutdown input. [Board schematic](hardware/ESP32-2432S028R-schematic.pdf)
+
+This optional board modification reuses the onboard amplifier and speaker connector. It requires fine soldering and firmware with GPIO22 mute support. Confirm your board has the SC8002B and that the chosen CN1 contact is GPIO22 before wiring. Connector assignments can vary by board revision.
+
+1. Unplug USB. Verify that U5 pin 1 is grounded, then isolate the chip leg from its original PCB pad. Verify the isolated leg is no longer shorted to ground before applying power.
+2. Connect a **10 kΩ pull-up** from the isolated pin to the amplifier’s **3.3 V** rail. Connect **GPIO22 directly** to that same pin. Leave the speaker connected across **SPK / P4**.
+3. Install firmware with the shutdown control. Use **Test alarm** and a short countdown to check the speaker. After each alert, listen through a minute change to confirm that the idle chirp is gone.
+
+```text
+3.3 V ──[ 10 kΩ ]──┬── U5 pin 1 (isolated SC8002B shutdown)
+                   └── CN1 GPIO22 (open-drain)
+```
+
+GPIO22 releases the line at idle. The pull-up brings pin 1 high, muting the amplifier at reset and between alerts. During an audible alarm, snooze alert, countdown alert, or speaker test, GPIO22 pulls pin 1 low and holds it there through the gaps between beeps. Firmware 1.0.6 gives the amplifier **350 ms** to wake before the first beep and then runs for the configured alert duration.
+
+On-device testing confirmed that GPIO22 shutdown stopped the idle chirp in 1.0.4 and that both alarm and timer audio still worked. The 200 ms wake-up delay in 1.0.5 improved the first beep on the tested clock. On-device testing confirmed that the 350 ms delay in 1.0.6 resolved the quieter first beep.
 
 ### Indoor sensor
 
@@ -276,6 +295,8 @@ The authenticated `POST /api/control` action `timer_presets` validates and store
 Touch is pressure-polled over SPI. The 320 × 240 display uses a 4-bit indexed framebuffer with four interface colors, seven configurable colors for the digits, colon, bell, and stopwatch, and five intermediate edge colors. On boot, the firmware loads a saved calibration from NVS or shows four on-screen targets. The first three raw positions define an affine transform that handles swapped axes, mirroring, offset, and scale. The fourth position checks the transform before it is saved. Holding the screen during reset reopens calibration using raw pressure detection.
 
 ### Display rendering
+
+Firmware 1.0.6 uses the original 1.0.0 LCD refresh behavior. The [changelog](../CHANGELOG.md#unreleased) records the experimental refresh builds and their hardware test results.
 
 The clock and countdown use native-size 50 × 65 pixel glyphs rasterized from Roboto Mono. The packed bitmap stores three coverage levels for digits, colon, and dash. The license for these glyphs is included with the firmware source. [Roboto Mono project](https://github.com/googlefonts/RobotoMono) · [Font license](../firmware/rust/src/RobotoMono-OFL.txt)
 

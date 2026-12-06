@@ -9,7 +9,13 @@ use embedded_graphics::{
     prelude::*,
     text::{Alignment, Text},
 };
-use esp_idf_svc::{hal::ledc::LedcDriver, nvs::EspDefaultNvs};
+use esp_idf_svc::{
+    hal::{
+        gpio::{Gpio22, Output, PinDriver},
+        ledc::LedcDriver,
+    },
+    nvs::EspDefaultNvs,
+};
 
 use crate::{
     setup::{key, label},
@@ -21,6 +27,7 @@ const DEFAULT_SNOOZE_MINUTES: u8 = 9;
 pub(crate) const MAX_RING_SECONDS: u16 = 600;
 const DEFAULT_RING_SECONDS: u16 = 30;
 const DEFAULT_TIMER_RING_SECONDS: u16 = 6;
+const AMPLIFIER_WAKE_TIME: Duration = Duration::from_millis(350);
 const TIMER_RING_SECONDS_KEY: &str = "timer-alert";
 const RING_SECONDS_KEY: &str = "alarm-duration";
 const LAST_OCCURRENCE_KEY: &str = "alarm-last";
@@ -216,6 +223,7 @@ pub(crate) struct Alarm {
     timer_ring_seconds: u16,
     snoozed_until: Option<Instant>,
     tone_on: bool,
+    amplifier_ready: Option<Instant>,
 }
 
 impl Alarm {
@@ -257,6 +265,7 @@ impl Alarm {
                 .unwrap_or(DEFAULT_TIMER_RING_SECONDS),
             snoozed_until: None,
             tone_on: false,
+            amplifier_ready: None,
         })
     }
 
@@ -500,6 +509,7 @@ impl Alarm {
         local: Option<&libc::tm>,
         nvs: &EspDefaultNvs,
         speaker: &mut LedcDriver<'_>,
+        amp_shutdown: &mut PinDriver<'_, Gpio22, Output>,
     ) -> Result<bool> {
         let previous = self.alert();
         if let Some(local) = local {
@@ -530,20 +540,31 @@ impl Alarm {
             self.cancel_snooze();
             self.ring(Alert::Daily);
         }
+        let now = Instant::now();
+        if self.sound && self.current.is_some() && self.amplifier_ready.is_none() {
+            amp_shutdown.set_low()?;
+            self.amplifier_ready = Some(now + AMPLIFIER_WAKE_TIME);
+        }
+
+        let amplifier_ready = self.amplifier_ready.filter(|_| self.sound);
+        let effective_start =
+            |start: Instant| amplifier_ready.map_or(start, |ready| start.max(ready));
         if self.current.is_some_and(|(alert, start)| {
             let seconds = if alert == Alert::Timer {
                 self.timer_ring_seconds
             } else {
                 self.ring_seconds
             };
-            start.elapsed() >= Duration::from_secs(u64::from(seconds))
+            now.saturating_duration_since(effective_start(start))
+                >= Duration::from_secs(u64::from(seconds))
         }) {
             self.current = None;
         }
         let tone_on = self.sound
-            && self
-                .current
-                .is_some_and(|(_, start)| start.elapsed().as_millis() % 500 < 250);
+            && self.current.is_some_and(|(_, start)| {
+                now.checked_duration_since(effective_start(start))
+                    .is_some_and(|elapsed| elapsed.as_millis() % 500 < 250)
+            });
         if tone_on != self.tone_on {
             speaker.set_duty(if tone_on {
                 speaker.get_max_duty() / 5
@@ -551,6 +572,10 @@ impl Alarm {
                 0
             })?;
             self.tone_on = tone_on;
+        }
+        if (!self.sound || self.current.is_none()) && self.amplifier_ready.is_some() {
+            amp_shutdown.set_high()?;
+            self.amplifier_ready = None;
         }
         Ok(previous != self.alert())
     }

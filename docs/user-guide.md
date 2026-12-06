@@ -1,6 +1,6 @@
 # Clock setup and use
 
-This guide covers firmware `1.0.0` on the original micro-USB ESP32-2432S028R.
+This guide covers the original micro-USB ESP32-2432S028R. The quick-install steps use the published `1.0.0` images. The optional speaker shutdown modification uses firmware `1.0.6` built from source.
 
 ## Start here
 
@@ -190,6 +190,10 @@ The clock keeps the most recent panic, watchdog, or brownout reset reason and th
 Open and unlock the settings website from the address under **Info**. Under **Device → Factory reset**, select **Erase settings and restart**, then confirm in the browser. Factory reset clears saved Wi-Fi, the web password, the custom hostname, the HTTPS certificate and private key, touch and light calibration, sensor settings, clock colors, and alarm settings. The current firmware stays installed.
 
 After restart, complete touch calibration, then set up Wi-Fi or set the time manually. The clock returns to 12-hour time and 65% brightness. After connecting to Wi-Fi, the clock generates a new HTTPS certificate and shows a new setup password under **Info**. For a full USB factory reset, including erasing and reinstalling the firmware, follow [Flash a factory image on macOS](#flash-a-factory-image-on-macos). This also works when the website is unreachable.
+
+### Faint speaker chirp while idle
+
+A faint chirp around LCD updates can occur with the onboard speaker amplifier. On the tested clock, using GPIO22 to shut down the amplifier between alerts stopped the idle chirp while keeping alarm and timer audio. This optional repair needs fine soldering and firmware with GPIO22 mute support. [Wiring diagram and test steps](technical-reference.md#onboard-amplifier-shutdown-modification)
 
 ### Website access problems
 

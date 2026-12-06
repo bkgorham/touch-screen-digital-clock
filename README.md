@@ -1,6 +1,6 @@
 # Touch Screen Digital Clock
 
-A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micro-B USB port**. The current firmware version is **1.0.0**.
+A touchscreen clock for the original **Sunton ESP32-2432S028R with a single Micro-B USB port**. The firmware on `main` is **1.0.6**. The latest published binaries are **1.0.0**.
 
 ## Get started
 

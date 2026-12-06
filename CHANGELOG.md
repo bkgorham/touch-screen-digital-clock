@@ -2,6 +2,14 @@
 
 Firmware releases are listed newest first. See [versioning and release process](#versioning-and-release-process) for how builds are named and recorded. Printable enclosure revisions are tracked in the [enclosure guide](docs/hardware/enclosure/README.md#revision-history).
 
+## Unreleased
+
+- Tested reduced idle LCD refreshes in 1.0.1 and duplicate SPI frame suppression in 1.0.2. On-device listening confirmed that the random idle clicks stopped. A faint click remained when the displayed time changed. Later testing of 1.0.2 showed repeated resets with corrupted backtraces and a FreeRTOS semaphore assertion. It remains a test build. The same FreeRTOS assertion also reproduced on 1.0.1, so duplicate-frame suppression is not required to trigger it. The clock returned to stable operation after restoring the published 1.0.0 image. The underlying cause remains unconfirmed.
+- Rebuilt the unchanged 1.0.0 source with the current toolchain and confirmed stable operation on the clock. The 1.0.3 comparison keeps the original redraw schedule and suppresses duplicate LCD transfers at the display boundary using the ESP32 ROM CRC routine. On-device testing reported fewer chirps and a crash shortly after the weather fetch returned. The backtrace was corrupted. The published 1.0.0 image remains the stable fallback.
+- Built 1.0.4 from the verified 1.0.0 firmware, with GPIO22 controlling the modified onboard amplifier shutdown. On-device testing confirmed the clock stayed silent between alerts.
+- Added a 200 ms speaker amplifier wake-up before audio in 1.0.5. Restored the rear shells without the external amplifier mount.
+- Increased the amplifier wake-up delay to 350 ms in 1.0.6. On-device testing confirmed that this resolved the quieter first beep.
+
 ## 1.0.0 (2026-12-01)
 
 - First stable release for the original single Micro-B ESP32-2432S028R. Includes touchscreen setup, local HTTPS settings, daily alarm with snooze, timer presets, display scheduling, indoor and outdoor readings, and OTA updates.
